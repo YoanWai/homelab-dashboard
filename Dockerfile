@@ -22,7 +22,8 @@ COPY --from=web /build/.next/standalone ./web
 COPY --from=web /build/.next/static ./web/.next/static
 COPY --from=web /build/public ./web/public
 
-RUN useradd --system --uid 10001 dashboard \
+RUN groupadd --gid 10001 dashboard \
+    && useradd --system --uid 10001 --gid 10001 dashboard \
     && mkdir /data \
     && chown dashboard /data
 USER dashboard
@@ -31,5 +32,5 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONPATH=/app/server \
     PYTHONUNBUFFERED=1
 EXPOSE 3000
-ENTRYPOINT ["tini", "--"]
+ENTRYPOINT ["tini", "-s", "--"]
 CMD ["python", "-m", "dashboard", "launch", "--config", "/config/dashboard.yaml"]

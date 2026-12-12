@@ -31,7 +31,7 @@ services:
   socket-proxy:
     image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
     restart: unless-stopped
-    user: "10001:983"
+    user: "10002:${DOCKER_GID:?set DOCKER_GID to the host docker group id (getent group docker)}"
     read_only: true
     network_mode: none
     security_opt:
@@ -41,7 +41,7 @@ services:
     mem_limit: 32m
     command:
       - -proxysocketendpoint=/proxy/docker.sock
-      - -proxysocketendpointfilemode=0600
+      - -proxysocketendpointfilemode=0660
       - -allowGET=^/(v[0-9.]+/)?containers/json$$
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
