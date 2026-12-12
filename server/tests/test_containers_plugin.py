@@ -1,3 +1,4 @@
+import errno
 import json
 import logging
 import shutil
@@ -188,3 +189,47 @@ def test_build_plugins_builds_containers(make_settings):
     [built] = build_plugins(settings)
     assert built.name == "containers"
     assert built.card.type == "containers"
+
+
+def test_unexpected_error_publishes_unavailable_snapshot_then_raises(plugin, host_root):
+    plugin.collect(1000.0)
+    (host_root / WEB_SCOPE / "cpu.stat").write_text("garbage\n")
+    with pytest.raises(ValueError):
+        plugin.collect(1010.0)
+    snapshot = plugin.snapshot()
+    assert snapshot["available"] is False
+    assert snapshot["error"].startswith("ValueError: ")
+    assert snapshot["containers"] == []
+
+
+def test_enodev_while_reading_cgroup_skips_container(plugin, monkeypatch):
+    def vanishing_read(scope):
+        raise OSError(errno.ENODEV, "No such device")
+
+    monkeypatch.setattr("dashboard.plugins.containers._read_memory_bytes", vanishing_read)
+    assert plugin.collect(1000.0) == []
+    assert snapshot_by_name(plugin)["demo-web.1"]["memory_bytes"] is None
+
+
+def test_other_oserror_is_not_swallowed(plugin, monkeypatch):
+    def denied(scope):
+        raise PermissionError(errno.EACCES, "denied")
+
+    monkeypatch.setattr("dashboard.plugins.containers._read_memory_bytes", denied)
+    with pytest.raises(PermissionError):
+        plugin.collect(1000.0)
+
+
+def test_failed_net_read_drops_whole_container_row_values(plugin, host_root):
+    (host_root / WEB_SCOPE / "cgroup.procs").unlink()
+    values = series_values(plugin.collect(1000.0))
+    assert not any("demo-web.1" in name for name in values)
+    assert snapshot_by_name(plugin)["demo-web.1"]["memory_bytes"] is None
+    assert "container:demo.db:memory.bytes" in values
+
+
+def test_snapshot_is_a_copy(plugin):
+    plugin.collect(1000.0)
+    plugin.snapshot()["containers"][0]["name"] = "mutated"
+    plugin.snapshot()["containers"].clear()
+    assert [c["name"] for c in plugin.snapshot()["containers"]] == ["demo-job", "demo-web.1", "demo.db"]

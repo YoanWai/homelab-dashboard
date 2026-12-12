@@ -1,3 +1,4 @@
+import errno
 import logging
 from pathlib import Path
 
@@ -75,7 +76,13 @@ class ContainersPlugin:
             self._snapshot = {"available": False, "error": str(error), "containers": []}
             return []
         self._record_availability(True)
+        try:
+            return self._collect_running(containers, now)
+        except Exception as error:
+            self._snapshot = {"available": False, "error": f"{type(error).__name__}: {error}", "containers": []}
+            raise
 
+    def _collect_running(self, containers: list[ContainerInfo], now: float) -> list[Point]:
         points: list[Point] = []
         rows: list[dict] = []
         samples: dict[str, Sample] = {}
@@ -100,7 +107,7 @@ class ContainersPlugin:
         return points
 
     def snapshot(self) -> dict:
-        return self._snapshot
+        return {**self._snapshot, "containers": [dict(row) for row in self._snapshot["containers"]]}
 
     def _record_availability(self, available: bool, error: str | None = None) -> None:
         if available and self._available is False:
@@ -113,11 +120,14 @@ class ContainersPlugin:
         scope = self.cgroup_root / "system.slice" / f"docker-{container.id}.scope"
         try:
             cpu_usec = _read_cpu_usage_usec(scope)
-            row["memory_bytes"] = _read_memory_bytes(scope)
+            memory_bytes = _read_memory_bytes(scope)
             net = _read_net_totals(scope, self.proc_root)
-        except FileNotFoundError:
+        except OSError as error:
+            if not isinstance(error, FileNotFoundError) and error.errno != errno.ENODEV:
+                raise
             logger.debug("cgroup of %s vanished, skipping this sample", container.name)
             return None
+        row["memory_bytes"] = memory_bytes
         previous = self._previous.get(container.id)
         if previous is not None:
             self._fill_rates(row, previous, now, cpu_usec, net)
