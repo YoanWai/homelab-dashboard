@@ -10,7 +10,7 @@ def test_loads_example():
     settings = load_settings(Path("dashboard.example.yaml"))
     assert settings.host == "my-homelab"
     assert settings.flush_seconds == 10
-    assert settings.plugins == ["server"]
+    assert settings.plugins == ["server", "containers"]
 
 
 def test_rejects_unknown_key(tmp_path):

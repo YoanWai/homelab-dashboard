@@ -3,7 +3,7 @@ import threading
 import time
 
 from dashboard import launcher
-from dashboard.launcher import backoff_delay, run_processes
+from dashboard.launcher import backoff_delay, read_python_port, run_processes
 
 
 def test_restarts_crashed_process(tmp_path):
@@ -62,3 +62,10 @@ def test_crash_loop_backs_off(tmp_path):
 def test_backoff_resets_after_stable_run(tmp_path, monkeypatch):
     monkeypatch.setattr(launcher, "STABLE_AFTER_SECONDS", 0)
     assert _count_starts(tmp_path, "reset", 2.0) >= 7
+
+
+def test_read_python_port_from_config_text():
+    assert read_python_port("python_port: 8123\nplugins: [server]\n") == 8123
+    assert read_python_port("python_port: 8123  # why\n") == 8123
+    assert read_python_port("plugins: [server]\n") == 8001
+    assert read_python_port("nested:\n  python_port: 9\n") == 8001

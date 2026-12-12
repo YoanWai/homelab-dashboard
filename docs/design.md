@@ -26,9 +26,9 @@ One self-hosted dashboard for a home server. It shows host metrics with history,
 - A launcher starts and supervises both processes in one container.
 - Host mounts (`/proc`, `/sys`, a disk probe directory) are read-only.
 - No D-Bus access. Docker data comes through a GET-only socket proxy, never the raw Docker socket.
-- Residual proxy risk: the proxy filters by API section, not by path. `CONTAINERS=1` therefore also lets a client with the socket call container inspect (environment variables) and logs. Our code issues only `GET /containers/json?all=1`. Only uid 10001 can open the socket (mode 600), and the proxy has no network, so the exposure is limited to code running as the dashboard user.
+- The proxy (`wollomatic/socket-proxy`, pinned by tag and digest) allows one request: `GET ^/(v[0-9.]+/)?containers/json$`. Everything else, including container inspect, logs, version and every non-GET method, gets 403 or 405. The query string is not part of the matched path, so `?all=1` passes. Our code issues only that call.
 - `pid: host` on the dashboard: `cgroup.procs` of another container lists pids that exist only in the host PID namespace (they read as 0 from inside a private one), and per-container network counters come from `/host/proc/<pid>/net/dev`. The container then sees the host process list, which the read-only `/host/proc` mount already exposes. It stays non-root (uid 10001), `no-new-privileges`, all capabilities dropped, all host mounts read-only.
-- `cap_add: [CHOWN, FOWNER]` on the proxy: haproxy applies the `uid 10001 mode 600` bind options by changing the owner and mode of the socket file it creates, which fails with only `cap_drop: [ALL]`. Both capabilities act only on files the proxy can reach (its own socket volume and tmpfs). The proxy has no network, a read-only root filesystem, `no-new-privileges` and a 32 MB limit.
+- The proxy runs as `10001:<host docker group id>`: the group lets it read `/var/run/docker.sock` (mounted read-only) and the user makes the socket it creates (mode 0600, in a host directory owned by 10001) usable by the dashboard user only. It has no network, a read-only root filesystem, `cap_drop: [ALL]`, `no-new-privileges` and a 32 MB limit.
 
 ## Performance budget
 

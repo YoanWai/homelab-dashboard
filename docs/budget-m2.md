@@ -50,3 +50,18 @@ Not measured. Assumptions and the reading they rest on:
 - Series count read live: 86 (`select count(distinct series) from points`). Row counts at that time: 7,106 one-minute, 700 ten-minute, 160 one-hour.
 - Main file after one year: 86 x 14,520 x 62 bytes, about 77 MB. Adding a WAL near 4.3 MB (as observed) gives about 82 MB.
 - Series count follows the number of containers (4 series each), and container names that come and go leave series behind until they are pruned. Even 10 times more series stays under 1 GB.
+
+## After stricter proxy and lean launcher
+
+Date: 2026-12-12, idle run (no browser tab), 19:32 to 19:37 Israel time, `scripts/measure-budget.sh homelab-dashboard-dashboard-1 5` (30 samples, one every 10 s). Changes since the runs above: the proxy is now `wollomatic/socket-proxy` with a one-path allowlist, and the `launch` path imports only the standard library (`os`, `signal`, `sys`, `threading`, `time`), reads `python_port` with a plain line parse and starts children with `os.posix_spawnp` instead of `subprocess`. Importing `subprocess` pulls in `re` and `locale`, which cost about 5 MB in the launcher.
+
+| Metric | Target | Measured |
+|---|---|---|
+| Python memory, launcher + API (RSS sum) | under 100 MB | 74.5 MB (13.0 + 61.5), was 97.4 to 99.7 MB |
+| Launcher alone | under 15 MB | 13.0 MB, was 36.7 MB (37.5 MB via `docker top` before the change) |
+| Next.js memory (RSS) | under 200 MB | 83.2 MB |
+| Average CPU, whole container | under 1% of one core | 0.80% (peak 4.96%) |
+
+Container memory peak 91.7 MiB. SQLite after the run: db 757,760 bytes, wal 4,445,512, shm 32,768.
+
+Limits of this run: 5 minutes instead of 10, idle only (no tab run repeated), single run.

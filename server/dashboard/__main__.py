@@ -1,37 +1,36 @@
-import argparse
-import logging
 import os
 import signal
 import sys
 import threading
-from pathlib import Path
 
-from dashboard.launcher import run_processes
-from dashboard.settings import load_settings
+from dashboard.launcher import log, read_python_port, run_processes
 
 GRACEFUL_SHUTDOWN_SECONDS = 3
 BUILT_PYTHON_PORT = 8001
 
-logger = logging.getLogger("dashboard")
-
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="dashboard")
-    commands = parser.add_subparsers(dest="command", required=True)
-    serve = commands.add_parser("serve")
-    serve.add_argument("--config", type=Path, required=True)
-    launch = commands.add_parser("launch")
-    launch.add_argument("--config", type=Path, required=True)
-    args = parser.parse_args()
-
-    settings = load_settings(args.config)
-    if args.command == "launch":
-        launch_stack(args.config, settings.python_port)
+    if sys.argv[1:3] == ["launch", "--config"] and len(sys.argv) == 4:
+        with open(sys.argv[3]) as config_file:
+            launch_stack(sys.argv[3], read_python_port(config_file.read()))
         return
+    serve()
+
+
+def serve() -> None:
+    import argparse
+    from pathlib import Path
+
     import uvicorn
 
     from dashboard.app import create_app
+    from dashboard.settings import load_settings
 
+    parser = argparse.ArgumentParser(prog="dashboard")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("serve").add_argument("--config", type=Path, required=True)
+    args = parser.parse_args()
+    settings = load_settings(args.config)
     uvicorn.run(
         create_app(settings),
         host="127.0.0.1",
@@ -40,10 +39,9 @@ def main() -> None:
     )
 
 
-def launch_stack(config: Path, python_port: int) -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+def launch_stack(config: str, python_port: int) -> None:
     if python_port != BUILT_PYTHON_PORT:
-        logger.error("python_port %s differs from %s baked into the web build", python_port, BUILT_PYTHON_PORT)
+        log("ERROR", f"python_port {python_port} differs from {BUILT_PYTHON_PORT} baked into the web build")
         sys.exit(1)
     stop = threading.Event()
     for signal_number in (signal.SIGTERM, signal.SIGINT):
@@ -56,7 +54,7 @@ def launch_stack(config: Path, python_port: int) -> None:
     }
     run_processes(
         {
-            "python": [sys.executable, "-m", "dashboard", "serve", "--config", str(config)],
+            "python": [sys.executable, "-m", "dashboard", "serve", "--config", config],
             "web": ["node", "/app/web/server.js"],
         },
         stop,

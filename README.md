@@ -22,7 +22,13 @@ docker compose up -d --build
 
 Open http://127.0.0.1:7110.
 
-The compose file also starts `socket-proxy` (tecnativa/docker-socket-proxy). It has no network, mounts `/var/run/docker.sock` read-only and exposes a socket that only the dashboard user (uid 10001, mode 600) can use. Its `cap_add: [CHOWN, FOWNER]` lets haproxy set that owner and mode on the socket file. The dashboard runs with `pid: host` so cgroup process ids resolve to `/host/proc/<pid>/net/dev` for per-container network rates. That shows it the host process list, which the read-only `/host/proc` mount already exposes. It stays non-root with `no-new-privileges` and every capability dropped. See [docs/design.md](docs/design.md).
+The compose file also starts `socket-proxy` ([wollomatic/socket-proxy](https://github.com/wollomatic/socket-proxy)). It has no network, mounts `/var/run/docker.sock` read-only and allows a single request, `GET /containers/json`. Inspect, logs and every other path are denied. Its socket lives in a host directory owned by uid 10001 with mode 0600, so only the dashboard user can use it. Create the directory and set the docker group id in `compose.yaml` (`user: "10001:<gid>"`, from `getent group docker`) before the first start:
+
+```sh
+sudo install -d -o 10001 -g 0 -m 0700 /var/lib/homelab-dashboard/socket
+```
+
+The dashboard runs with `pid: host` so cgroup process ids resolve to `/host/proc/<pid>/net/dev` for per-container network rates. That shows it the host process list, which the read-only `/host/proc` mount already exposes. It stays non-root with `no-new-privileges` and every capability dropped. See [docs/design.md](docs/design.md).
 
 The disk probe directory must live on the filesystem you want to measure (usually the root filesystem). The compose file mounts it read-only at `/host/root`, and disk usage is read from there. Change the path in `compose.yaml` to probe another filesystem.
 
