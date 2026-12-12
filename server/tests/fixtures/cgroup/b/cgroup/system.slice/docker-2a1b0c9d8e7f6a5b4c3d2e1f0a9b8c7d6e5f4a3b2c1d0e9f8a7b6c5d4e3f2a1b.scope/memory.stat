@@ -1,0 +1,5 @@
+anon 200000000
+file 10000000
+inactive_anon 0
+inactive_file 10000000
+active_file 0

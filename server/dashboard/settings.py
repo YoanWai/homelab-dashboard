@@ -12,6 +12,8 @@ class Settings(BaseModel):
     proc_root: Path = Path("/proc")
     sys_root: Path = Path("/sys")
     disk_root: Path = Path("/")
+    cgroup_root: Path = Path("/sys/fs/cgroup")
+    docker_socket: Path | None = None
     flush_seconds: int = 10
     python_port: int = 8001
     plugins: list[str] = ["server"]

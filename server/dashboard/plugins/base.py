@@ -7,7 +7,7 @@ from dashboard.points import Point
 
 class CardSpec(BaseModel):
     plugin: str
-    type: Literal["timeseries"]
+    type: Literal["timeseries", "containers"]
     title: str
     series: list[str]
 
@@ -18,3 +18,5 @@ class Plugin(Protocol):
     card: CardSpec
 
     def collect(self, now: float) -> list[Point]: ...
+
+    def snapshot(self) -> dict | None: ...

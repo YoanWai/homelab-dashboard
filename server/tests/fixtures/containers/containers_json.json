@@ -1,0 +1,65 @@
+[
+  {
+    "Id": "1f0c5a7d9e3b4a6c8d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c",
+    "Names": [
+      "/demo-web.1"
+    ],
+    "Image": "nginx:1.27",
+    "ImageID": "sha256:c0b1a2f3e4d5c6b7a8f9e0d1c2b3a4f5e6d7c8b9a0f1e2d8c6a4b3e9d7a5c0f1",
+    "Command": "/entrypoint.sh",
+    "Created": 1765500000,
+    "Ports": [],
+    "Labels": {
+      "com.docker.compose.service": "web.1",
+      "com.docker.compose.project": "demo"
+    },
+    "State": "running",
+    "Status": "Up 3 hours",
+    "HostConfig": {
+      "NetworkMode": "demo_default"
+    },
+    "Mounts": []
+  },
+  {
+    "Id": "2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b",
+    "Names": [
+      "/demo.db"
+    ],
+    "Image": "postgres:17",
+    "ImageID": "sha256:b1a2f3e4d5c6b7a8f9e0d1c2b3a4f5e6d7c8b9a0f1e2d3c4b5a6f7e8d9c0b1a2",
+    "Command": "/entrypoint.sh",
+    "Created": 1765500100,
+    "Ports": [],
+    "Labels": {
+      "com.docker.compose.service": "demo.db",
+      "com.docker.compose.project": "demo"
+    },
+    "State": "running",
+    "Status": "Up 3 hours (healthy)",
+    "HostConfig": {
+      "NetworkMode": "demo_default"
+    },
+    "Mounts": []
+  },
+  {
+    "Id": "3b2a1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b",
+    "Names": [
+      "/demo-job"
+    ],
+    "Image": "alpine:3.20",
+    "ImageID": "sha256:b2a3f4e5d6c7b8a9f0e1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b6a7f8e9d0c1a2b3",
+    "Command": "/entrypoint.sh",
+    "Created": 1765300000,
+    "Ports": [],
+    "Labels": {
+      "com.docker.compose.service": "job",
+      "com.docker.compose.project": "demo"
+    },
+    "State": "exited",
+    "Status": "Exited (0) 2 days ago",
+    "HostConfig": {
+      "NetworkMode": "demo_default"
+    },
+    "Mounts": []
+  }
+]
