@@ -1,0 +1,5 @@
+host: my-homelab
+db_path: /data/dashboard.db
+proc_root: /host/proc
+sys_root: /host/sys
+disk_root: /host/root

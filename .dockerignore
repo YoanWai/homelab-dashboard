@@ -1,0 +1,13 @@
+.git
+.superpowers
+.claude
+**/node_modules
+web/.next
+**/__pycache__
+.venv
+.pytest_cache
+*.db
+dashboard.yaml
+docs
+.env*
+**/.env*

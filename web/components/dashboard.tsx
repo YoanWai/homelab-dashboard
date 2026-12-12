@@ -1,0 +1,203 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Orrery } from "@/components/orrery";
+import { Readouts } from "@/components/readouts";
+import { StripChart, type StripLine } from "@/components/strip-chart";
+import { formatBytes, formatBytesPerSecond, formatLoad, formatPercent } from "@/lib/format";
+import { useTweened } from "@/lib/motion";
+import { PALETTE } from "@/lib/palette";
+import { latestValue, SERIES, type SeriesData } from "@/lib/series";
+import { useLiveSeries, type ConnectionState } from "@/lib/use-live-series";
+
+const WINDOWS = [
+  { seconds: 15 * 60, label: "15 min" },
+  { seconds: 60 * 60, label: "1 hour" },
+  { seconds: 24 * 60 * 60, label: "24 hours" },
+];
+
+const CPU_LINES: StripLine[] = [{ name: SERIES.cpu, color: PALETTE.aurora }];
+const MEMORY_LINES: StripLine[] = [{ name: SERIES.memoryUsed, color: PALETTE.ember }];
+const NETWORK_LINES: StripLine[] = [
+  { name: SERIES.receive, color: PALETTE.signal },
+  { name: SERIES.transmit, color: PALETTE.signalSoft },
+];
+const LOAD_LINES: StripLine[] = [{ name: SERIES.load, color: PALETTE.aurora }];
+const formatShortBytes = (value: number) => formatBytes(value).replace(/\.0 /, " ");
+const formatShortRate = (value: number) => formatShortBytes(value) + "/s";
+
+function BigValue({ value, format, className }: { value?: number; format: (value: number) => string; className: string }) {
+  const shown = useTweened(value);
+  return (
+    <span className={`text-3xl font-light tabular-nums md:text-4xl ${className}`}>
+      {shown === undefined ? <span className="text-base text-dim">Waiting for data</span> : format(shown)}
+    </span>
+  );
+}
+
+function secondsSince(timestamp: number | null): number | null {
+  return timestamp === null ? null : Math.max(0, Math.round((Date.now() - timestamp) / 1000));
+}
+
+function LiveStatus({ connection, lastEventAt }: { connection: ConnectionState; lastEventAt: number | null }) {
+  const [elapsed, setElapsed] = useState<number | null>(null);
+  useEffect(() => {
+    const update = () => setElapsed(secondsSince(lastEventAt));
+    let timer = 0;
+    const start = () => {
+      window.clearInterval(timer);
+      timer = window.setInterval(update, 1000);
+      update();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") window.clearInterval(timer);
+      else start();
+    };
+    const frame = requestAnimationFrame(() => {
+      if (document.visibilityState === "visible") start();
+    });
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      cancelAnimationFrame(frame);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [lastEventAt]);
+
+  const isLive = connection === "live";
+  const label = {
+    connecting: "Connecting",
+    live: "Live",
+    reconnecting: "Reconnecting",
+  }[connection];
+  return (
+    <p className="flex items-center gap-3 text-sm text-dim" aria-live="polite">
+      <span className={`live-dot ${isLive ? "text-signal" : "text-ember"}`} aria-hidden>
+        <span key={lastEventAt ?? 0} />
+      </span>
+      <span className={isLive ? "text-mist" : "text-ember"}>{label}</span>
+      <span className="tabular-nums">
+        {elapsed === null ? "Waiting for the first update" : `Updated ${elapsed} s ago`}
+      </span>
+    </p>
+  );
+}
+
+export function Dashboard({
+  host,
+  seriesNames,
+  initial,
+  initialWindowSeconds,
+}: {
+  host: string;
+  seriesNames: string[];
+  initial: SeriesData;
+  initialWindowSeconds: number;
+}) {
+  const { data, windowSeconds, changeWindow, connection, lastEventAt, historyError } = useLiveSeries(
+    seriesNames,
+    initial,
+    initialWindowSeconds,
+  );
+  const latest = (name: string) => latestValue(data[name]);
+  const memoryTotal = latest(SERIES.memoryTotal);
+  const machine = {
+    cpu: latest(SERIES.cpu),
+    memoryUsed: latest(SERIES.memoryUsed),
+    memoryTotal,
+    disk: latest(SERIES.disk),
+    receive: latest(SERIES.receive),
+    transmit: latest(SERIES.transmit),
+    temperature: latest(SERIES.temperature),
+    battery: latest(SERIES.battery),
+  };
+
+  return (
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-6 sm:px-8 sm:py-10">
+      <header className="intro-rise flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight text-mist sm:text-4xl">{host}</h1>
+          <p className="mt-1 text-sm text-dim">Your home server, right now</p>
+        </div>
+        <LiveStatus connection={connection} lastEventAt={lastEventAt} />
+      </header>
+
+      <section className="grid gap-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(20rem,1fr)] lg:items-center">
+        <div className="orrery-frame aspect-square sm:aspect-[4/3]">
+          <Orrery machine={machine} pulseKey={lastEventAt} />
+        </div>
+        <div className="intro-rise [animation-delay:400ms]">
+          <Readouts
+            readings={{
+              ...machine,
+              load: latest(SERIES.load),
+              memoryPressure: latest(SERIES.memoryPressure),
+              swap: latest(SERIES.swap),
+            }}
+          />
+        </div>
+      </section>
+
+      <section aria-labelledby="history-title" className="intro-rise [animation-delay:700ms]">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
+          <h2 id="history-title" className="text-lg font-medium text-mist">
+            History
+          </h2>
+          <div role="group" aria-label="Time window" className="flex rounded-full border border-line bg-deep/60 p-1">
+            {WINDOWS.map((option) => (
+              <button
+                key={option.seconds}
+                type="button"
+                aria-pressed={windowSeconds === option.seconds}
+                onClick={() => changeWindow(option.seconds)}
+                className="rounded-full px-3.5 py-1.5 text-sm text-dim transition-colors hover:text-mist aria-pressed:bg-line aria-pressed:text-mist"
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {historyError && <p className="pb-3 text-sm text-ember">{historyError}</p>}
+        <StripChart
+          title="CPU"
+          summary={<BigValue value={machine.cpu} format={formatPercent} className="text-aurora" />}
+          lines={CPU_LINES}
+          data={data}
+          windowSeconds={windowSeconds}
+          formatValue={formatPercent}
+          yMax={100}
+        />
+        <StripChart
+          title="Memory"
+          summary={<BigValue value={machine.memoryUsed} format={formatBytes} className="text-ember" />}
+          lines={MEMORY_LINES}
+          data={data}
+          windowSeconds={windowSeconds}
+          formatValue={formatShortBytes}
+          yMax={memoryTotal}
+        />
+        <StripChart
+          title="Network"
+          summary={
+            <span className="flex flex-col gap-0.5 text-sm tabular-nums">
+              <span className="text-signal">In {machine.receive === undefined ? "waiting for data" : formatBytesPerSecond(machine.receive)}</span>
+              <span className="text-signal-soft">Out {machine.transmit === undefined ? "waiting for data" : formatBytesPerSecond(machine.transmit)}</span>
+            </span>
+          }
+          lines={NETWORK_LINES}
+          data={data}
+          windowSeconds={windowSeconds}
+          formatValue={formatShortRate}
+        />
+        <StripChart
+          title="Load, 1 minute average"
+          summary={<BigValue value={latest(SERIES.load)} format={formatLoad} className="text-aurora" />}
+          lines={LOAD_LINES}
+          data={data}
+          windowSeconds={windowSeconds}
+          formatValue={formatLoad}
+        />
+      </section>
+    </div>
+  );
+}

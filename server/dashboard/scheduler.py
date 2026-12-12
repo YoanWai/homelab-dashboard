@@ -1,0 +1,59 @@
+import asyncio
+import logging
+import time
+from collections.abc import Awaitable, Callable
+
+from dashboard.live import Hub
+from dashboard.plugins.base import Plugin
+from dashboard.storage import Store
+
+DOWNSAMPLE_SECONDS = 600
+
+logger = logging.getLogger(__name__)
+
+
+async def _every(
+    seconds: float, stop: asyncio.Event, action: Callable[[], Awaitable[None]]
+) -> None:
+    while not stop.is_set():
+        await action()
+        try:
+            await asyncio.wait_for(stop.wait(), seconds)
+        except TimeoutError:
+            pass
+
+
+async def _guarded(name: str, action: Callable[[], Awaitable[None]]) -> None:
+    try:
+        await action()
+    except Exception:
+        logger.exception("%s failed", name)
+
+
+async def run_scheduler(
+    plugins: list[Plugin],
+    store: Store,
+    hub: Hub,
+    flush_seconds: int,
+    stop: asyncio.Event,
+) -> None:
+    def collector(plugin: Plugin) -> Callable[[], Awaitable[None]]:
+        async def collect_once() -> None:
+            points = await asyncio.to_thread(plugin.collect, time.time())
+            await asyncio.to_thread(store.add, points)
+            if hub.subscriber_count > 0:
+                hub.publish(points)
+
+        return lambda: _guarded(f"plugin {plugin.name}", collect_once)
+
+    async def flush() -> None:
+        await asyncio.to_thread(store.flush)
+
+    async def downsample() -> None:
+        await asyncio.to_thread(store.downsample, time.time())
+
+    loops = [_every(plugin.every_seconds, stop, collector(plugin)) for plugin in plugins]
+    loops.append(_every(flush_seconds, stop, lambda: _guarded("flush", flush)))
+    loops.append(_every(DOWNSAMPLE_SECONDS, stop, lambda: _guarded("downsample", downsample)))
+    await asyncio.gather(*loops)
+    await asyncio.to_thread(store.flush)

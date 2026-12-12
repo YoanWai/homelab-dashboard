@@ -1,0 +1,64 @@
+import sys
+import threading
+import time
+
+from dashboard import launcher
+from dashboard.launcher import backoff_delay, run_processes
+
+
+def test_restarts_crashed_process(tmp_path):
+    marker = tmp_path / "count"
+    script = f"import pathlib; p = pathlib.Path('{marker}'); p.write_text(str(int(p.read_text() or 0) + 1) if p.exists() else '1')"
+    stop = threading.Event()
+    thread = threading.Thread(target=run_processes, args=({"once": [sys.executable, "-c", script]}, stop, 0.2))
+    thread.start()
+    time.sleep(1.5)
+    stop.set()
+    thread.join(5)
+    assert int(marker.read_text()) >= 3
+
+
+def test_stop_terminates_children():
+    stop = threading.Event()
+    thread = threading.Thread(target=run_processes, args=({"sleep": ["sleep", "60"]}, stop))
+    thread.start()
+    time.sleep(0.5)
+    stop.set()
+    thread.join(5)
+    assert not thread.is_alive()
+
+
+def test_stop_kills_child_ignoring_sigterm():
+    script = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"
+    stop = threading.Event()
+    thread = threading.Thread(target=run_processes, args=({"stubborn": [sys.executable, "-c", script]}, stop))
+    thread.start()
+    time.sleep(0.5)
+    stop.set()
+    thread.join(7)
+    assert not thread.is_alive()
+
+
+def test_backoff_doubles_up_to_cap():
+    assert [backoff_delay(failures, 1.0) for failures in range(7)] == [1, 2, 4, 8, 16, 30, 30]
+
+
+def _count_starts(tmp_path, name, seconds):
+    marker = tmp_path / name
+    script = f"import pathlib; p = pathlib.Path('{marker}'); p.write_text(p.read_text() + 'x' if p.exists() else 'x')"
+    stop = threading.Event()
+    thread = threading.Thread(target=run_processes, args=({name: [sys.executable, "-c", script]}, stop, 0.1))
+    thread.start()
+    time.sleep(seconds)
+    stop.set()
+    thread.join(5)
+    return len(marker.read_text())
+
+
+def test_crash_loop_backs_off(tmp_path):
+    assert 3 <= _count_starts(tmp_path, "backoff", 2.0) <= 5
+
+
+def test_backoff_resets_after_stable_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "STABLE_AFTER_SECONDS", 0)
+    assert _count_starts(tmp_path, "reset", 2.0) >= 7
