@@ -3,7 +3,9 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from typing import Annotated
+
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from dashboard.live import Hub
@@ -14,6 +16,7 @@ from dashboard.settings import Settings
 from dashboard.storage import Store
 
 KEEPALIVE_SECONDS = 15
+MAX_BATCH_NAMES = 200
 
 
 async def event_stream(hub: Hub, keepalive_seconds: float = KEEPALIVE_SECONDS) -> AsyncIterator[str]:
@@ -64,19 +67,36 @@ def create_app(
     def cards() -> list[CardSpec]:
         return [plugin.card for plugin in plugins]
 
-    @app.get("/api/series")
-    def series(name: str, start: float, end: float) -> dict:
+    def merged_points(name: str, start: float, end: float) -> tuple[int, list[list[float]]]:
         if start >= end:
             raise HTTPException(status_code=422, detail="start must be before end")
         resolution, stored = store.query(name, start, end)
         merged = dict(stored)
         if resolution == 60:
             merged.update(store.buffered(name, start, end))
-        return {
-            "series": name,
-            "resolution": resolution,
-            "points": [[ts, value] for ts, value in sorted(merged.items())],
-        }
+        return resolution, [[ts, value] for ts, value in sorted(merged.items())]
+
+    @app.get("/api/series")
+    def series(name: str, start: float, end: float) -> dict:
+        resolution, points = merged_points(name, start, end)
+        return {"series": name, "resolution": resolution, "points": points}
+
+    @app.get("/api/series/batch")
+    def series_batch(
+        names: Annotated[list[str], Query(min_length=1, max_length=MAX_BATCH_NAMES)],
+        start: float,
+        end: float,
+    ) -> dict:
+        results = {name: merged_points(name, start, end) for name in names}
+        resolution = next(iter(results.values()))[0]
+        return {"resolution": resolution, "series": {name: points for name, (_, points) in results.items()}}
+
+    @app.get("/api/containers")
+    def containers() -> dict:
+        plugin = next((plugin for plugin in plugins if plugin.name == "containers"), None)
+        if plugin is None:
+            raise HTTPException(status_code=404, detail="containers plugin disabled")
+        return getattr(plugin, "snapshot")()
 
     @app.get("/api/stream")
     def stream() -> StreamingResponse:

@@ -110,3 +110,68 @@ async def test_event_stream_keepalive_and_unsubscribe(hub):
     assert hub.subscriber_count == 1
     await stream.aclose()
     assert hub.subscriber_count == 0
+
+
+class FakeContainersPlugin:
+    name = "containers"
+    every_seconds = 3600
+    card = CardSpec(plugin="containers", type="containers", title="Containers", series=[])
+
+    def collect(self, now: float) -> list[Point]:
+        return []
+
+    def snapshot(self) -> dict:
+        return {"available": True, "error": None, "containers": [{"name": "my-app.v2"}]}
+
+
+@pytest.fixture
+def containers_client(tmp_path, store, hub):
+    settings = Settings(host="test-host", db_path=tmp_path / "d.db")
+    app = create_app(settings, [FakeServerPlugin(), FakeContainersPlugin()], store, hub)
+    with TestClient(app) as client:
+        yield client
+
+
+def test_containers_snapshot(containers_client):
+    body = containers_client.get("/api/containers").json()
+    assert body["containers"] == [{"name": "my-app.v2"}]
+
+
+def test_containers_card_listed_with_empty_series(containers_client):
+    card = next(c for c in containers_client.get("/api/cards").json() if c["plugin"] == "containers")
+    assert card["type"] == "containers"
+    assert card["series"] == []
+
+
+def test_containers_disabled_returns_404(client):
+    response = client.get("/api/containers")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "containers plugin disabled"}
+
+
+def test_series_batch_round_trips_dotted_dashed_names(client, store):
+    name = "container:my-app.v2:cpu.percent"
+    other = "container:db-1:memory.bytes"
+    store.add([Point(name, 60.0, 1.5), Point(other, 60.0, 9.0)])
+    body = client.get(
+        "/api/series/batch", params={"names": [name, other], "start": 0, "end": 120}
+    ).json()
+    assert body == {"resolution": 60, "series": {name: [[60.0, 1.5]], other: [[60.0, 9.0]]}}
+
+
+def test_series_batch_long_span_skips_minute_buffer(client, store):
+    store.add([Point("x", 60.0, 1.0)])
+    body = client.get("/api/series/batch", params={"names": ["x"], "start": 0, "end": 90000}).json()
+    assert body == {"resolution": 600, "series": {"x": []}}
+
+
+def test_series_batch_rejects_inverted_range(client):
+    params = {"names": ["x"], "start": 10, "end": 5}
+    assert client.get("/api/series/batch", params=params).status_code == 422
+
+
+def test_series_batch_caps_names_at_200(client):
+    params = {"names": [f"n{i}" for i in range(201)], "start": 0, "end": 120}
+    assert client.get("/api/series/batch", params=params).status_code == 422
+    params["names"] = params["names"][:200]
+    assert client.get("/api/series/batch", params=params).status_code == 200
