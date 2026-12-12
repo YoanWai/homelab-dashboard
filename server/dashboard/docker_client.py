@@ -21,6 +21,7 @@ class ContainerInfo(BaseModel):
     status: str
     project: str | None
     created: float
+    network_mode: str
 
 
 class _UnixHTTPConnection(http.client.HTTPConnection):
@@ -56,6 +57,7 @@ def list_containers(socket_path: Path, timeout: float = 5.0) -> list[ContainerIn
             status=raw["Status"],
             project=(raw.get("Labels") or {}).get(COMPOSE_PROJECT_LABEL),
             created=raw["Created"],
+            network_mode=raw["HostConfig"]["NetworkMode"],
         )
         for raw in raw_containers
     ]

@@ -27,6 +27,7 @@ def sample_containers() -> list[ContainerInfo]:
             status=raw["Status"],
             project=raw["Labels"].get("com.docker.compose.project"),
             created=raw["Created"],
+            network_mode=raw["HostConfig"]["NetworkMode"],
         )
         for raw in json.loads(CONTAINERS_JSON.read_text())
     ]
@@ -99,6 +100,7 @@ def test_snapshot_carries_latest_values_sorted_with_stopped_container(plugin, ho
     snapshot = plugin.snapshot()
     assert snapshot["available"] is True
     assert snapshot["error"] is None
+    assert snapshot["error_kind"] is None
     assert [c["name"] for c in snapshot["containers"]] == ["demo-job", "demo-web.1", "demo.db"]
     by_name = snapshot_by_name(plugin)
     assert by_name["demo-web.1"]["cpu_percent"] == pytest.approx(20.0)
@@ -166,6 +168,7 @@ def test_docker_down_reports_unavailable_and_logs_once_per_change(plugin, docker
     snapshot = plugin.snapshot()
     assert snapshot["available"] is False
     assert "proxy down" in snapshot["error"]
+    assert snapshot["error_kind"] == "docker_unavailable"
     assert snapshot["containers"] == []
     assert [r.levelno for r in caplog.records] == [logging.WARNING]
     docker["down"] = False
@@ -176,7 +179,7 @@ def test_docker_down_reports_unavailable_and_logs_once_per_change(plugin, docker
 
 
 def test_snapshot_before_first_collect_is_empty_available_unknown(plugin):
-    assert plugin.snapshot() == {"available": False, "error": "not collected yet", "containers": []}
+    assert plugin.snapshot() == {"available": False, "error": "not collected yet", "error_kind": None, "containers": []}
 
 
 def test_build_plugins_requires_docker_socket(make_settings):
@@ -199,6 +202,7 @@ def test_unexpected_error_publishes_unavailable_snapshot_then_raises(plugin, hos
     snapshot = plugin.snapshot()
     assert snapshot["available"] is False
     assert snapshot["error"].startswith("ValueError: ")
+    assert snapshot["error_kind"] == "collector_error"
     assert snapshot["containers"] == []
 
 
@@ -233,3 +237,32 @@ def test_snapshot_is_a_copy(plugin):
     plugin.snapshot()["containers"][0]["name"] = "mutated"
     plugin.snapshot()["containers"].clear()
     assert [c["name"] for c in plugin.snapshot()["containers"]] == ["demo-job", "demo-web.1", "demo.db"]
+
+
+def test_shared_network_modes_have_no_net_series(plugin, host_root, docker):
+    modes = {"demo-web.1": "host", "demo.db": "container:abc123"}
+    docker["containers"] = [
+        container.model_copy(update={"network_mode": modes.get(container.name, container.network_mode)})
+        for container in docker["containers"]
+    ]
+    plugin.collect(1000.0)
+    switch_to_b(host_root)
+    values = series_values(plugin.collect(1010.0))
+    assert not any(":net." in name for name in values)
+    assert values["container:demo-web.1:cpu.percent"] == pytest.approx(20.0)
+    by_name = snapshot_by_name(plugin)
+    assert by_name["demo-web.1"]["network_mode"] == "host"
+    assert by_name["demo-web.1"]["rx_bytes_per_s"] is None
+    assert by_name["demo.db"]["network_mode"] == "container:abc123"
+    assert by_name["demo.db"]["tx_bytes_per_s"] is None
+
+
+def test_missing_scope_on_first_sight_warns_once_per_container(plugin, host_root, caplog):
+    caplog.set_level(logging.WARNING, logger="dashboard.plugins.containers")
+    shutil.rmtree(host_root / WEB_SCOPE)
+    for now in (1000.0, 1010.0, 1020.0):
+        plugin.collect(now)
+    [warning] = caplog.records
+    assert "demo-web.1" in warning.getMessage()
+    assert str(host_root / WEB_SCOPE) in warning.getMessage()
+    assert "systemd cgroup driver" in warning.getMessage()

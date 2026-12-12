@@ -9,6 +9,8 @@ import {
   seriesWindowSeconds,
   satelliteGlow,
   satelliteRadius,
+  sharedNetworkLabel,
+  unavailableHeadline,
   sparklinePath,
   stateTone,
   type ContainerRow,
@@ -23,6 +25,7 @@ function row(name: string, overrides: Partial<ContainerRow> = {}): ContainerRow 
     status: "Up 2 hours",
     project: null,
     created: 0,
+    network_mode: "bridge",
     cpu_percent: null,
     memory_bytes: null,
     rx_bytes_per_s: null,
@@ -133,4 +136,21 @@ test("drops expanded containers that disappeared and keeps the set when all rema
   const expanded = new Set(["web", "gone"]);
   expect([...retainPresent(expanded, new Set(["web", "db"]))]).toEqual(["web"]);
   expect(retainPresent(expanded, new Set(["web", "gone"]))).toBe(expanded);
+});
+
+test("labels containers that use the host or another container's network", () => {
+  expect(sharedNetworkLabel(row("a", { network_mode: "host" }))).toBe("Host network");
+  expect(sharedNetworkLabel(row("a", { network_mode: "container:abc123" }))).toBe("Shared network");
+  expect(sharedNetworkLabel(row("a", { network_mode: "service:vpn" }))).toBe("Shared network");
+  expect(sharedNetworkLabel(row("a", { network_mode: "bridge" }))).toBeNull();
+  expect(sharedNetworkLabel(row("a", { network_mode: "demo_default" }))).toBeNull();
+});
+
+test("names the failure: Docker unreachable only for a Docker error", () => {
+  const down = { available: false, containers: [] };
+  expect(unavailableHeadline({ ...down, error: "proxy down", error_kind: "docker_unavailable" })).toBe("Docker not reachable");
+  expect(unavailableHeadline({ ...down, error: "ValueError: bad", error_kind: "collector_error" })).toBe(
+    "Container metrics failed: ValueError: bad",
+  );
+  expect(unavailableHeadline({ ...down, error: "not collected yet", error_kind: null })).toBe("Waiting for the first container reading");
 });

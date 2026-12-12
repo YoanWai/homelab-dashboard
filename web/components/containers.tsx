@@ -6,9 +6,11 @@ import {
   containerSeries,
   groupContainers,
   isRunning,
+  sharedNetworkLabel,
   sparklinePath,
   SPARKLINE_SECONDS,
   stateTone,
+  unavailableHeadline,
   type ContainerRow,
   type ContainersSnapshot,
   type SortKey,
@@ -100,7 +102,17 @@ function Metric({ label, value, children }: { label: string; value: string; chil
   );
 }
 
-function ContainerCharts({ name, data, windowSeconds }: { name: string; data: SeriesData; windowSeconds: number }) {
+function ContainerCharts({
+  name,
+  networkLabel,
+  data,
+  windowSeconds,
+}: {
+  name: string;
+  networkLabel: string | null;
+  data: SeriesData;
+  windowSeconds: number;
+}) {
   const series = containerSeries(name);
   const lines = useMemo(
     () => ({
@@ -136,19 +148,21 @@ function ContainerCharts({ name, data, windowSeconds }: { name: string; data: Se
         windowSeconds={windowSeconds}
         formatValue={formatBytes}
       />
-      <StripChart
-        title="Network"
-        summary={
-          <span className="flex flex-col gap-0.5 text-sm tabular-nums">
-            <span className="text-signal">In {receive === undefined ? "waiting" : formatBytesPerSecond(receive)}</span>
-            <span className="text-signal-soft">Out {transmit === undefined ? "waiting" : formatBytesPerSecond(transmit)}</span>
-          </span>
-        }
-        lines={lines.network}
-        data={data}
-        windowSeconds={windowSeconds}
-        formatValue={formatShortRate}
-      />
+      {networkLabel === null && (
+        <StripChart
+          title="Network"
+          summary={
+            <span className="flex flex-col gap-0.5 text-sm tabular-nums">
+              <span className="text-signal">In {receive === undefined ? "waiting" : formatBytesPerSecond(receive)}</span>
+              <span className="text-signal-soft">Out {transmit === undefined ? "waiting" : formatBytesPerSecond(transmit)}</span>
+            </span>
+          }
+          lines={lines.network}
+          data={data}
+          windowSeconds={windowSeconds}
+          formatValue={formatShortRate}
+        />
+      )}
     </div>
   );
 }
@@ -176,6 +190,7 @@ function ContainerItem({
   const receive = live(series.receive, row.rx_bytes_per_s);
   const transmit = live(series.transmit, row.tx_bytes_per_s);
   const tone = stateTone(row);
+  const networkLabel = sharedNetworkLabel(row);
   const panelId = `${containerRowId(row.name)}-charts`;
   return (
     <li id={containerRowId(row.name)} className="scroll-mt-6 border-t border-line/70 first:border-t-0">
@@ -202,10 +217,14 @@ function ContainerItem({
             <Metric label="Memory" value={memory === undefined ? "..." : formatBytes(memory)}>
               <Sparkline data={data} name={series.memory} color={PALETTE.ember} minimumMax={1024 ** 2} fromLowest />
             </Metric>
-            <span className="flex min-w-0 flex-col justify-center gap-0.5 text-xs tabular-nums">
-              <span className="truncate text-signal">In {receive === undefined ? "..." : formatShortRate(receive)}</span>
-              <span className="truncate text-signal-soft">Out {transmit === undefined ? "..." : formatShortRate(transmit)}</span>
-            </span>
+            {networkLabel ? (
+              <span className="flex min-w-0 items-center truncate text-xs text-dim">{networkLabel}</span>
+            ) : (
+              <span className="flex min-w-0 flex-col justify-center gap-0.5 text-xs tabular-nums">
+                <span className="truncate text-signal">In {receive === undefined ? "..." : formatShortRate(receive)}</span>
+                <span className="truncate text-signal-soft">Out {transmit === undefined ? "..." : formatShortRate(transmit)}</span>
+              </span>
+            )}
           </span>
         )}
         <svg viewBox="0 0 16 16" className="chevron size-4 text-dim [grid-area:chevron]" aria-hidden>
@@ -215,7 +234,7 @@ function ContainerItem({
       </button>
       {expanded && (
         <div id={panelId}>
-          <ContainerCharts name={row.name} data={data} windowSeconds={windowSeconds} />
+          <ContainerCharts name={row.name} networkLabel={networkLabel} data={data} windowSeconds={windowSeconds} />
         </div>
       )}
     </li>
@@ -287,9 +306,11 @@ export function ContainersSection({
             <span key={snapshot.error} />
           </span>
           <div className="flex min-w-0 flex-col gap-1">
-            <p className="font-medium text-ember">Docker not reachable</p>
+            <p className="font-medium text-ember">{unavailableHeadline(snapshot)}</p>
             <p className="text-sm text-mist">Host readings keep updating. The dashboard checks Docker again every 10 seconds.</p>
-            {snapshot.error && <p className="break-words text-xs text-dim">{snapshot.error}</p>}
+            {snapshot.error && snapshot.error_kind !== "collector_error" && (
+              <p className="break-words text-xs text-dim">{snapshot.error}</p>
+            )}
           </div>
         </div>
       ) : snapshot.containers.length === 0 ? (

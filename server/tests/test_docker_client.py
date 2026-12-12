@@ -72,6 +72,7 @@ def test_parses_captured_sample_and_sends_only_the_list_request(serve_docker):
     assert web.status == "Up 3 hours"
     assert web.project == "demo"
     assert web.created == 1765500000
+    assert web.network_mode == "demo_default"
     assert containers[2].state == "exited"
 
 

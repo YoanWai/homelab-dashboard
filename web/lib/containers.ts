@@ -9,6 +9,7 @@ export type ContainerRow = {
   status: string;
   project: string | null;
   created: number;
+  network_mode: string;
   cpu_percent: number | null;
   memory_bytes: number | null;
   rx_bytes_per_s: number | null;
@@ -18,6 +19,7 @@ export type ContainerRow = {
 export type ContainersSnapshot = {
   available: boolean;
   error: string | null;
+  error_kind: "docker_unavailable" | "collector_error" | null;
   containers: ContainerRow[];
 };
 
@@ -60,6 +62,17 @@ export function pruneContainerSeries(data: Record<string, Point[]>, present: Set
 export function retainPresent(expanded: Set<string>, present: Set<string>): Set<string> {
   const kept = [...expanded].filter((name) => present.has(name));
   return kept.length === expanded.size ? expanded : new Set(kept);
+}
+
+export function sharedNetworkLabel(row: ContainerRow): string | null {
+  if (row.network_mode === "host") return "Host network";
+  return /^(container|service):/.test(row.network_mode) ? "Shared network" : null;
+}
+
+export function unavailableHeadline(snapshot: ContainersSnapshot): string {
+  if (snapshot.error_kind === "docker_unavailable") return "Docker not reachable";
+  if (snapshot.error_kind === "collector_error") return `Container metrics failed: ${snapshot.error}`;
+  return "Waiting for the first container reading";
 }
 
 export const isRunning = (row: ContainerRow) => row.state === "running";

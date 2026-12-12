@@ -49,6 +49,10 @@ def _read_net_totals(scope: Path, proc_root: Path) -> tuple[int, int] | None:
     return rx_total, tx_total
 
 
+def _has_own_network(network_mode: str) -> bool:
+    return network_mode != "host" and not network_mode.startswith(("container:", "service:"))
+
+
 def _rate(current: int, before: int, elapsed: float) -> float | None:
     if elapsed <= 0 or current < before:
         return None
@@ -65,21 +69,27 @@ class ContainersPlugin:
         self.cgroup_root = cgroup_root
         self.proc_root = proc_root
         self._previous: dict[str, Sample] = {}
+        self._warned_missing_scope: set[str] = set()
         self._available: bool | None = None
-        self._snapshot: dict = {"available": False, "error": "not collected yet", "containers": []}
+        self._snapshot: dict = {"available": False, "error": "not collected yet", "error_kind": None, "containers": []}
 
     def collect(self, now: float) -> list[Point]:
         try:
             containers = list_containers(self.socket_path)
         except DockerUnavailable as error:
             self._record_availability(False, str(error))
-            self._snapshot = {"available": False, "error": str(error), "containers": []}
+            self._snapshot = {"available": False, "error": str(error), "error_kind": "docker_unavailable", "containers": []}
             return []
         self._record_availability(True)
         try:
             return self._collect_running(containers, now)
         except Exception as error:
-            self._snapshot = {"available": False, "error": f"{type(error).__name__}: {error}", "containers": []}
+            self._snapshot = {
+                "available": False,
+                "error": f"{type(error).__name__}: {error}",
+                "error_kind": "collector_error",
+                "containers": [],
+            }
             raise
 
     def _collect_running(self, containers: list[ContainerInfo], now: float) -> list[Point]:
@@ -102,8 +112,9 @@ class ContainersPlugin:
                 samples[container.id] = sample
             points.extend(self._points_for(container.name, now, row))
         self._previous = samples
+        self._warned_missing_scope &= {container.id for container in containers}
         rows.sort(key=lambda row: (row["project"] or "", row["name"]))
-        self._snapshot = {"available": True, "error": None, "containers": rows}
+        self._snapshot = {"available": True, "error": None, "error_kind": None, "containers": rows}
         return points
 
     def snapshot(self) -> dict:
@@ -121,17 +132,29 @@ class ContainersPlugin:
         try:
             cpu_usec = _read_cpu_usage_usec(scope)
             memory_bytes = _read_memory_bytes(scope)
-            net = _read_net_totals(scope, self.proc_root)
+            net = _read_net_totals(scope, self.proc_root) if _has_own_network(container.network_mode) else None
         except OSError as error:
             if not isinstance(error, FileNotFoundError) and error.errno != errno.ENODEV:
                 raise
-            logger.debug("cgroup of %s vanished, skipping this sample", container.name)
+            self._report_missing_scope(container, scope)
             return None
         row["memory_bytes"] = memory_bytes
         previous = self._previous.get(container.id)
         if previous is not None:
             self._fill_rates(row, previous, now, cpu_usec, net)
         return now, cpu_usec, net
+
+    def _report_missing_scope(self, container: ContainerInfo, scope: Path) -> None:
+        first_sight = container.id not in self._previous and container.id not in self._warned_missing_scope
+        if first_sight and not scope.is_dir():
+            self._warned_missing_scope.add(container.id)
+            logger.warning(
+                "no cgroup at %s for running container %s; per-container metrics need cgroup v2 with the systemd cgroup driver",
+                scope,
+                container.name,
+            )
+        else:
+            logger.debug("cgroup of %s vanished, skipping this sample", container.name)
 
     @staticmethod
     def _fill_rates(row: dict, previous: Sample, now: float, cpu_usec: int, net: tuple[int, int] | None) -> None:
