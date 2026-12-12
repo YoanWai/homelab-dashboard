@@ -2,10 +2,12 @@
 
 A self-hosted dashboard for a home server. Python (FastAPI) collects host metrics into SQLite, Next.js renders them live, and everything runs in one Docker image.
 
-## Features (milestone 1)
+## Features
 
 - Live host metrics (CPU, memory, load, network, disk, temperatures and battery where present)
 - History with 1 minute, 10 minute and 1 hour retention
+- Per-container CPU, memory and network (milestone 2), read from cgroups with the container list coming through a read-only Docker socket proxy
+- Disk read and write rates and host uptime
 - Dark, animated dashboard
 - Crash-safe launcher that supervises the API and the web server
 - One Docker image
@@ -20,6 +22,8 @@ docker compose up -d --build
 
 Open http://127.0.0.1:7110.
 
+The compose file also starts `socket-proxy` (tecnativa/docker-socket-proxy). It has no network, mounts `/var/run/docker.sock` read-only and exposes a socket that only the dashboard user (uid 10001, mode 600) can use. Its `cap_add: [CHOWN, FOWNER]` lets haproxy set that owner and mode on the socket file. The dashboard runs with `pid: host` so cgroup process ids resolve to `/host/proc/<pid>/net/dev` for per-container network rates. That shows it the host process list, which the read-only `/host/proc` mount already exposes. It stays non-root with `no-new-privileges` and every capability dropped. See [docs/design.md](docs/design.md).
+
 The disk probe directory must live on the filesystem you want to measure (usually the root filesystem). The compose file mounts it read-only at `/host/root`, and disk usage is read from there. Change the path in `compose.yaml` to probe another filesystem.
 
 ## Configuration
@@ -33,9 +37,11 @@ The disk probe directory must live on the filesystem you want to measure (usuall
 | `proc_root` | `/proc` | Where host `/proc` is mounted |
 | `sys_root` | `/sys` | Where host `/sys` is mounted |
 | `disk_root` | `/` | Path used for disk usage |
+| `cgroup_root` | `/sys/fs/cgroup` | Where the host cgroup v2 tree is mounted (`/host/sys/fs/cgroup` in compose) |
+| `docker_socket` | unset | Docker API socket, required by the `containers` plugin (`/socket-proxy/docker.sock` in compose) |
 | `flush_seconds` | `10` | How often samples are written |
 | `python_port` | `8001` | Internal API port |
-| `plugins` | `["server"]` | Enabled plugins |
+| `plugins` | `["server"]` | Enabled plugins (`server`, `containers`) |
 
 Unknown keys are rejected.
 
@@ -50,14 +56,14 @@ Local dev: run `uv run python -m dashboard serve --config dashboard.yaml` (API o
 
 ## Resource budget
 
-Measured on a home server (Ubuntu, amd64 laptop, 16 cores, 15.6 GB RAM, Docker). Details in [docs/budget-m1.md](docs/budget-m1.md).
+Measured on a home server (Ubuntu, amd64 laptop, 16 cores, 15.6 GB RAM, Docker, 25 containers). Details in [docs/budget-m2.md](docs/budget-m2.md).
 
 | Metric | Target | Idle | One browser tab |
 |---|---|---|---|
-| Python memory | under 100 MB | 95.7 MB | 95.9 MB |
-| Next.js memory | under 200 MB | 83.2 MB | 96.2 MB |
-| Container CPU (average) | under 1% of one core | 0.59% | 0.68% |
-| SQLite after one year | under 1 GB | about 14 MB (estimated) | |
+| Python memory | under 100 MB | 97.4 MB | 98.1 MB |
+| Next.js memory | under 200 MB | 84.0 MB | 100.6 MB |
+| Container CPU (average) | under 1% of one core | 0.95% | 1.34% (missed) |
+| SQLite after one year | under 1 GB | about 82 MB (estimated) | |
 
 ## Roadmap
 

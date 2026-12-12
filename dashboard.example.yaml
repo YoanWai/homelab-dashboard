@@ -3,3 +3,6 @@ db_path: /data/dashboard.db
 proc_root: /host/proc
 sys_root: /host/sys
 disk_root: /host/root
+cgroup_root: /host/sys/fs/cgroup
+docker_socket: /socket-proxy/docker.sock
+plugins: [server, containers]

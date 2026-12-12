@@ -25,7 +25,10 @@ One self-hosted dashboard for a home server. It shows host metrics with history,
 - Live updates reach the browser over server-sent events (SSE).
 - A launcher starts and supervises both processes in one container.
 - Host mounts (`/proc`, `/sys`, a disk probe directory) are read-only.
-- No D-Bus access. Docker data will come through a GET-only socket proxy, never the raw Docker socket.
+- No D-Bus access. Docker data comes through a GET-only socket proxy, never the raw Docker socket.
+- Residual proxy risk: the proxy filters by API section, not by path. `CONTAINERS=1` therefore also lets a client with the socket call container inspect (environment variables) and logs. Our code issues only `GET /containers/json?all=1`. Only uid 10001 can open the socket (mode 600), and the proxy has no network, so the exposure is limited to code running as the dashboard user.
+- `pid: host` on the dashboard: `cgroup.procs` of another container lists pids that exist only in the host PID namespace (they read as 0 from inside a private one), and per-container network counters come from `/host/proc/<pid>/net/dev`. The container then sees the host process list, which the read-only `/host/proc` mount already exposes. It stays non-root (uid 10001), `no-new-privileges`, all capabilities dropped, all host mounts read-only.
+- `cap_add: [CHOWN, FOWNER]` on the proxy: haproxy applies the `uid 10001 mode 600` bind options by changing the owner and mode of the socket file it creates, which fails with only `cap_drop: [ALL]`. Both capabilities act only on files the proxy can reach (its own socket volume and tmpfs). The proxy has no network, a read-only root filesystem, `no-new-privileges` and a 32 MB limit.
 
 ## Performance budget
 
