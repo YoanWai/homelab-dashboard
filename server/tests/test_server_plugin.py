@@ -6,6 +6,9 @@ from dashboard.plugins.server import ServerPlugin
 EXPECTED_CPU_PERCENT = 25.0
 EXPECTED_RX_PER_S = 5000.0
 EXPECTED_TX_PER_S = 2000.0
+EXPECTED_DISK_READ_PER_S = 153600.0
+EXPECTED_DISK_WRITE_PER_S = 76800.0
+EXPECTED_UPTIME_SECONDS = 12345.67
 
 
 def test_first_sample_has_no_rates(host_a):
@@ -85,3 +88,43 @@ def test_unreadable_battery_is_skipped(tmp_path, host_a, caplog):
     names = {p.series for p in ServerPlugin(host_a[0], sys_root, host_a[2]).collect(1000.0)}
     assert "server.battery.percent" not in names
     assert "BAT0" in caplog.text
+
+
+def test_disk_io_rates_count_whole_devices_only(plugin_switching_a_to_b):
+    plugin = plugin_switching_a_to_b
+    plugin.collect(1000.0)
+    plugin.switch_to_b()
+    values = {p.series: p.value for p in plugin.collect(1010.0)}
+    assert values["server.disk.read_bytes_per_s"] == pytest.approx(EXPECTED_DISK_READ_PER_S)
+    assert values["server.disk.write_bytes_per_s"] == pytest.approx(EXPECTED_DISK_WRITE_PER_S)
+
+
+def test_first_sample_has_uptime_but_no_disk_rates(host_a):
+    values = {p.series: p.value for p in ServerPlugin(*host_a).collect(1000.0)}
+    assert values["server.uptime_seconds"] == EXPECTED_UPTIME_SECONDS
+    assert "server.disk.read_bytes_per_s" not in values
+
+
+def test_disk_counter_reset_skips_disk_rates(plugin_switching_a_to_reset):
+    plugin = plugin_switching_a_to_reset
+    plugin.collect(1000.0)
+    plugin.switch_to_reset()
+    names = {p.series for p in plugin.collect(1010.0)}
+    assert "server.disk.read_bytes_per_s" not in names
+    assert "server.disk.write_bytes_per_s" not in names
+    assert "server.uptime_seconds" in names
+
+
+def test_missing_diskstats_skips_disk_series(plugin_switching_a_to_b):
+    plugin = plugin_switching_a_to_b
+    plugin.collect(1000.0)
+    (plugin.proc_root / "diskstats").unlink()
+    names = {p.series for p in plugin.collect(1010.0)}
+    assert "server.disk.read_bytes_per_s" not in names
+    assert "server.uptime_seconds" in names
+
+
+def test_card_lists_new_series(make_settings):
+    series = build_plugins(make_settings(plugins=["server"]))[0].card.series
+    for name in ("server.disk.read_bytes_per_s", "server.disk.write_bytes_per_s", "server.uptime_seconds"):
+        assert name in series

@@ -6,7 +6,9 @@ from dashboard.plugins.base import CardSpec
 from dashboard.points import Point
 
 EXCLUDED_INTERFACE_PREFIXES = ("docker", "veth", "br-", "incusbr")
+EXCLUDED_BLOCK_PREFIXES = ("loop", "ram", "zram", "dm-")
 KIBIBYTE = 1024
+SECTOR_BYTES = 512
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +40,25 @@ def _net_totals(proc_root: Path) -> tuple[int, int]:
         rx_total += int(fields[0])
         tx_total += int(fields[8])
     return rx_total, tx_total
+
+
+def _disk_sector_totals(proc_root: Path, sys_root: Path) -> tuple[int, int] | None:
+    path = proc_root / "diskstats"
+    if not path.exists():
+        return None
+    read_total = write_total = 0
+    for line in path.read_text().splitlines():
+        fields = line.split()
+        name = fields[2]
+        if name.startswith(EXCLUDED_BLOCK_PREFIXES) or not (sys_root / "block" / name).exists():
+            continue
+        read_total += int(fields[5])
+        write_total += int(fields[9])
+    return read_total, write_total
+
+
+def _uptime_seconds(proc_root: Path) -> float:
+    return float((proc_root / "uptime").read_text().split()[0])
 
 
 def _pressure_some_avg10(proc_root: Path) -> float | None:
@@ -89,6 +110,9 @@ class ServerPlugin:
             "server.disk.root.used_percent",
             "server.net.rx_bytes_per_s",
             "server.net.tx_bytes_per_s",
+            "server.disk.read_bytes_per_s",
+            "server.disk.write_bytes_per_s",
+            "server.uptime_seconds",
             "server.load.1m",
             "server.pressure.memory.some_avg10",
             "server.temperature.celsius",
@@ -100,7 +124,7 @@ class ServerPlugin:
         self.proc_root = proc_root
         self.sys_root = sys_root
         self.disk_root = disk_root
-        self._previous: tuple[float, tuple[int, int], tuple[int, int]] | None = None
+        self._previous: tuple[float, tuple[int, int], tuple[int, int], tuple[int, int] | None] | None = None
 
     def collect(self, now: float) -> list[Point]:
         values: dict[str, float] = {}
@@ -109,6 +133,7 @@ class ServerPlugin:
         values["server.memory.total_bytes"] = meminfo["MemTotal"] * KIBIBYTE
         values["server.swap.used_bytes"] = (meminfo["SwapTotal"] - meminfo["SwapFree"]) * KIBIBYTE
         values["server.disk.root.used_percent"] = _disk_used_percent(self.disk_root)
+        values["server.uptime_seconds"] = _uptime_seconds(self.proc_root)
         values["server.load.1m"] = float((self.proc_root / "loadavg").read_text().split()[0])
 
         optional = {
@@ -120,13 +145,23 @@ class ServerPlugin:
 
         cpu = _cpu_totals(self.proc_root)
         net = _net_totals(self.proc_root)
+        disk = _disk_sector_totals(self.proc_root, self.sys_root)
         if self._previous is not None:
-            values.update(self._rates(now, cpu, net))
-        self._previous = (now, cpu, net)
+            values.update(self._rates(now, cpu, net, disk))
+        self._previous = (now, cpu, net, disk)
         return [Point(series, now, value) for series, value in values.items()]
 
-    def _rates(self, now: float, cpu: tuple[int, int], net: tuple[int, int]) -> dict[str, float]:
-        previous_now, previous_cpu, previous_net = self._previous
+    @staticmethod
+    def _disk_counters(disk, previous_disk) -> tuple:
+        if disk is None or previous_disk is None:
+            return ()
+        return (
+            ("server.disk.read_bytes_per_s", disk[0] * SECTOR_BYTES, previous_disk[0] * SECTOR_BYTES),
+            ("server.disk.write_bytes_per_s", disk[1] * SECTOR_BYTES, previous_disk[1] * SECTOR_BYTES),
+        )
+
+    def _rates(self, now: float, cpu: tuple[int, int], net: tuple[int, int], disk: tuple[int, int] | None) -> dict[str, float]:
+        previous_now, previous_cpu, previous_net, previous_disk = self._previous
         rates: dict[str, float] = {}
         delta_total = cpu[0] - previous_cpu[0]
         delta_idle = cpu[1] - previous_cpu[1]
@@ -137,7 +172,7 @@ class ServerPlugin:
             for series, current, before in (
                 ("server.net.rx_bytes_per_s", net[0], previous_net[0]),
                 ("server.net.tx_bytes_per_s", net[1], previous_net[1]),
-            ):
+            ) + self._disk_counters(disk, previous_disk):
                 if current >= before:
                     rates[series] = (current - before) / elapsed
         return rates
