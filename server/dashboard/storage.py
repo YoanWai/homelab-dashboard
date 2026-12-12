@@ -7,6 +7,7 @@ from dashboard.points import Point
 RESOLUTIONS = (60, 600, 3600)
 KEEP = {60: 86400, 600: 2592000, 3600: 31536000}
 ROLLUPS = ((60, 600), (600, 3600))
+STALE_BUFFER_SECONDS = 120
 
 
 class Bucket:
@@ -53,8 +54,12 @@ class Store:
                     self._db.executemany(
                         "INSERT OR REPLACE INTO points VALUES (?, ?, ?, ?)", rows
                     )
-            for series, buckets in self._buffer.items():
+            latest_minute = max((max(buckets) for buckets in self._buffer.values()), default=0)
+            for series, buckets in list(self._buffer.items()):
                 newest = max(buckets)
+                if latest_minute - newest > STALE_BUFFER_SECONDS:
+                    del self._buffer[series]
+                    continue
                 for minute in [minute for minute in buckets if minute != newest]:
                     del buckets[minute]
                 buckets[newest].dirty = False

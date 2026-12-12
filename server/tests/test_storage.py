@@ -53,3 +53,17 @@ def test_buffered_returns_minute_averages_in_range(tmp_path):
     store.add([Point("x", 60.0, 1.0), Point("x", 70.0, 3.0), Point("x", 200.0, 5.0)])
     assert store.buffered("x", 0, 120) == [(60.0, 2.0)]
     assert store.buffered("missing", 0, 120) == []
+
+
+def test_flush_prunes_series_without_points_for_over_two_minutes(tmp_path):
+    store = Store(tmp_path / "d.db")
+    store.add([Point("gone", 60.0, 1.0), Point("kept", 60.0, 2.0)])
+    store.flush()
+    store.add([Point("kept", 180.0, 3.0)])
+    store.flush()
+    assert store.buffered("gone", 0, 600) == [(60.0, 1.0)]
+    store.add([Point("kept", 240.0, 4.0)])
+    store.flush()
+    assert store.buffered("gone", 0, 600) == []
+    assert store.buffered("kept", 0, 600) == [(240.0, 4.0)]
+    assert store.query("gone", 0, 600) == (60, [(60.0, 1.0)])

@@ -12,13 +12,20 @@ BUILT_PYTHON_PORT = 8001
 def main() -> None:
     if sys.argv[1:3] == ["launch", "--config"] and len(sys.argv) == 4:
         with open(sys.argv[3]) as config_file:
-            launch_stack(sys.argv[3], read_python_port(config_file.read()))
+            config_text = config_file.read()
+        try:
+            python_port = read_python_port(config_text)
+        except ValueError as error:
+            log("ERROR", f"{sys.argv[3]}: {error}")
+            sys.exit(1)
+        launch_stack(sys.argv[3], python_port)
         return
     serve()
 
 
 def serve() -> None:
     import argparse
+    import logging
     from pathlib import Path
 
     import uvicorn
@@ -30,6 +37,7 @@ def serve() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("serve").add_argument("--config", type=Path, required=True)
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = load_settings(args.config)
     uvicorn.run(
         create_app(settings),

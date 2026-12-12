@@ -21,7 +21,10 @@ def log(level: str, message: str) -> None:
 def read_python_port(config_text: str) -> int:
     for line in config_text.splitlines():
         if line.startswith(PYTHON_PORT_KEY):
-            return int(line.removeprefix(PYTHON_PORT_KEY).split("#")[0])
+            value = line.removeprefix(PYTHON_PORT_KEY).split("#")[0].strip().strip("\"'")
+            if not value.isdigit():
+                raise ValueError(f"python_port {value!r} is not a port number")
+            return int(value)
     return DEFAULT_PYTHON_PORT
 
 
@@ -30,7 +33,7 @@ def backoff_delay(failures_in_a_row: int, restart_delay: float) -> float:
 
 
 def _spawn(command: list[str], env: dict[str, str]) -> int:
-    return os.posix_spawnp(command[0], command, env)
+    return os.posix_spawnp(command[0], command, env, setsigdef=[signal.SIGPIPE])
 
 
 def _exit_code(pid: int) -> int | None:
