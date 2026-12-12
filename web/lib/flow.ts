@@ -10,3 +10,8 @@ export function travelSeconds(bytesPerSecond: number | undefined): number {
   const decades = Math.log10(Math.max(1, bytesPerSecond ?? 0));
   return Math.max(0.9, 3.2 - decades * 0.3);
 }
+
+export function diskDashSpeed(bytesPerSecond: number | undefined): number {
+  const decadesAboveKibibyte = Math.log10(Math.max(1, bytesPerSecond ?? 0)) - 3;
+  return Math.min(96, 6 + Math.max(0, decadesAboveKibibyte) * 18);
+}

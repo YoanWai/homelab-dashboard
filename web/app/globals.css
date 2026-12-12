@@ -12,6 +12,7 @@
   --color-signal: var(--signal);
   --color-signal-soft: var(--signalSoft);
   --color-jade: var(--jade);
+  --color-jade-soft: var(--jadeSoft);
   --color-rose: var(--rose);
 }
 
@@ -92,6 +93,92 @@ body {
   opacity: 0;
 }
 
+.satellite {
+  position: absolute;
+  top: -14px;
+  left: -14px;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.satellite-label {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--satellite-color) 55%, transparent);
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--deep) 92%, transparent);
+  box-shadow: 0 0 18px -6px var(--satellite-color);
+  font-size: 0.75rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, 4px);
+  transition: opacity 160ms ease-out, transform 160ms ease-out;
+  pointer-events: none;
+}
+
+.satellite:hover .satellite-label,
+.satellite:focus-visible .satellite-label {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.container-row {
+  display: grid;
+  grid-template-columns: 0.75rem minmax(0, 1fr) 1rem;
+  grid-template-areas:
+    "dot name chevron"
+    ". metrics metrics";
+  column-gap: 0.875rem;
+  row-gap: 0.75rem;
+  align-items: center;
+}
+
+@media (min-width: 768px) {
+  .container-row {
+    grid-template-columns: 0.75rem minmax(0, 1.3fr) minmax(0, 2.7fr) 1rem;
+    grid-template-areas: "dot name metrics chevron";
+  }
+}
+
+.state-dot {
+  position: relative;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 9999px;
+  background: currentColor;
+}
+
+.state-dot[data-tone="running"] {
+  box-shadow: 0 0 10px currentColor;
+  animation: breathe 3.2s ease-in-out infinite;
+}
+
+.state-dot[data-tone="stopped"] {
+  background: transparent;
+  border: 1.5px solid currentColor;
+}
+
+.sparkline-path {
+  transition: d 700ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.chevron {
+  transition: transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[aria-expanded="true"] .chevron {
+  transform: rotate(90deg);
+}
+
 .intro-rise {
   animation: rise 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
@@ -117,6 +204,13 @@ body {
   to {
     transform: scale(3.2);
     opacity: 0;
+  }
+}
+
+@keyframes breathe {
+  50% {
+    box-shadow: 0 0 2px currentColor;
+    opacity: 0.7;
   }
 }
 

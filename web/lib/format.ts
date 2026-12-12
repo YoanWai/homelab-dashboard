@@ -17,6 +17,8 @@ export function formatBytesPerSecond(bytesPerSecond: number): string {
 
 export const formatPercent = (value: number) => `${Math.round(value)}%`;
 
+export const formatCpuShare = (value: number) => (value < 10 ? `${value.toFixed(1)}%` : formatPercent(value));
+
 export const formatCelsius = (value: number) => `${Math.round(value)} °C`;
 
 export const formatLoad = (value: number) => value.toFixed(2);

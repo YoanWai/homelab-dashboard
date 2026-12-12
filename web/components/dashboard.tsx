@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Orrery } from "@/components/orrery";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ContainersSection, containerRowId } from "@/components/containers";
+import { Orrery, type Satellite } from "@/components/orrery";
 import { Readouts } from "@/components/readouts";
 import { StripChart, type StripLine } from "@/components/strip-chart";
+import { containerSeries, formatUptime, isRunning, projectColors, type ContainersSnapshot } from "@/lib/containers";
 import { formatBytes, formatBytesPerSecond, formatLoad, formatPercent } from "@/lib/format";
 import { useTweened } from "@/lib/motion";
 import { PALETTE } from "@/lib/palette";
 import { latestValue, SERIES, type SeriesData } from "@/lib/series";
-import { useLiveSeries, type ConnectionState } from "@/lib/use-live-series";
+import { useContainers, useLiveSeries, type ConnectionState } from "@/lib/use-live-series";
 
 const WINDOWS = [
   { seconds: 15 * 60, label: "15 min" },
@@ -23,6 +25,10 @@ const NETWORK_LINES: StripLine[] = [
   { name: SERIES.transmit, color: PALETTE.signalSoft },
 ];
 const LOAD_LINES: StripLine[] = [{ name: SERIES.load, color: PALETTE.aurora }];
+const DISK_LINES: StripLine[] = [
+  { name: SERIES.diskRead, color: PALETTE.jade },
+  { name: SERIES.diskWrite, color: PALETTE.jadeSoft },
+];
 const formatShortBytes = (value: number) => formatBytes(value).replace(/\.0 /, " ");
 const formatShortRate = (value: number) => formatShortBytes(value) + "/s";
 
@@ -83,29 +89,85 @@ function LiveStatus({ connection, lastEventAt }: { connection: ConnectionState; 
   );
 }
 
+function RateLines({ first, second, labels, classes }: { first?: number; second?: number; labels: [string, string]; classes: [string, string] }) {
+  return (
+    <span className="flex flex-col gap-0.5 text-sm tabular-nums">
+      <span className={classes[0]}>{labels[0]} {first === undefined ? "waiting for data" : formatBytesPerSecond(first)}</span>
+      <span className={classes[1]}>{labels[1]} {second === undefined ? "waiting for data" : formatBytesPerSecond(second)}</span>
+    </span>
+  );
+}
+
 export function Dashboard({
   host,
   seriesNames,
   initial,
   initialWindowSeconds,
+  initialContainers,
 }: {
   host: string;
   seriesNames: string[];
   initial: SeriesData;
   initialWindowSeconds: number;
+  initialContainers: ContainersSnapshot | null;
 }) {
-  const { data, windowSeconds, changeWindow, connection, lastEventAt, historyError } = useLiveSeries(
-    seriesNames,
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const historyNames = useMemo(
+    () => [...seriesNames, ...[...expanded].flatMap((name) => Object.values(containerSeries(name)))],
+    [seriesNames, expanded],
+  );
+  const { data, windowSeconds, changeWindow, loadSeries, connection, lastEventAt, historyError } = useLiveSeries(
     initial,
     initialWindowSeconds,
+    historyNames,
   );
+  const { snapshot, refreshError } = useContainers(initialContainers);
   const latest = (name: string) => latestValue(data[name]);
+  const uptime = latest(SERIES.uptime);
+
+  const toggleContainer = useCallback(
+    (name: string) => {
+      const opening = !expanded.has(name);
+      setExpanded((current) => {
+        const next = new Set(current);
+        if (opening) next.add(name);
+        else next.delete(name);
+        return next;
+      });
+      if (opening) loadSeries(Object.values(containerSeries(name)));
+    },
+    [expanded, loadSeries],
+  );
+
+  const showContainer = useCallback(
+    (name: string) => {
+      if (!expanded.has(name)) toggleContainer(name);
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      requestAnimationFrame(() =>
+        document.getElementById(containerRowId(name))?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" }),
+      );
+    },
+    [expanded, toggleContainer],
+  );
+
+  const colors = useMemo(() => projectColors(snapshot?.containers ?? []), [snapshot]);
+  const satellites: Satellite[] = (snapshot?.available ? snapshot.containers : []).filter(isRunning).map((row) => {
+    const series = containerSeries(row.name);
+    return {
+      name: row.name,
+      color: colors.get(row.project) ?? PALETTE.mist,
+      cpu: latest(series.cpu) ?? row.cpu_percent ?? undefined,
+      memory: latest(series.memory) ?? row.memory_bytes ?? undefined,
+    };
+  });
   const memoryTotal = latest(SERIES.memoryTotal);
   const machine = {
     cpu: latest(SERIES.cpu),
     memoryUsed: latest(SERIES.memoryUsed),
     memoryTotal,
     disk: latest(SERIES.disk),
+    diskRead: latest(SERIES.diskRead),
+    diskWrite: latest(SERIES.diskWrite),
     receive: latest(SERIES.receive),
     transmit: latest(SERIES.transmit),
     temperature: latest(SERIES.temperature),
@@ -117,14 +179,16 @@ export function Dashboard({
       <header className="intro-rise flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight text-mist sm:text-4xl">{host}</h1>
-          <p className="mt-1 text-sm text-dim">Your home server, right now</p>
+          <p className="mt-1 text-sm text-dim">
+            {uptime === undefined ? "Your home server, right now" : formatUptime(uptime)}
+          </p>
         </div>
         <LiveStatus connection={connection} lastEventAt={lastEventAt} />
       </header>
 
       <section className="grid gap-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(20rem,1fr)] lg:items-center">
         <div className="orrery-frame aspect-square sm:aspect-[4/3]">
-          <Orrery machine={machine} pulseKey={lastEventAt} />
+          <Orrery machine={machine} satellites={satellites} pulseKey={lastEventAt} onSelectSatellite={showContainer} />
         </div>
         <div className="intro-rise [animation-delay:400ms]">
           <Readouts
@@ -178,13 +242,16 @@ export function Dashboard({
         />
         <StripChart
           title="Network"
-          summary={
-            <span className="flex flex-col gap-0.5 text-sm tabular-nums">
-              <span className="text-signal">In {machine.receive === undefined ? "waiting for data" : formatBytesPerSecond(machine.receive)}</span>
-              <span className="text-signal-soft">Out {machine.transmit === undefined ? "waiting for data" : formatBytesPerSecond(machine.transmit)}</span>
-            </span>
-          }
+          summary={<RateLines first={machine.receive} second={machine.transmit} labels={["In", "Out"]} classes={["text-signal", "text-signal-soft"]} />}
           lines={NETWORK_LINES}
+          data={data}
+          windowSeconds={windowSeconds}
+          formatValue={formatShortRate}
+        />
+        <StripChart
+          title="Disk activity"
+          summary={<RateLines first={machine.diskRead} second={machine.diskWrite} labels={["Read", "Write"]} classes={["text-jade", "text-jade-soft"]} />}
+          lines={DISK_LINES}
           data={data}
           windowSeconds={windowSeconds}
           formatValue={formatShortRate}
@@ -198,6 +265,18 @@ export function Dashboard({
           formatValue={formatLoad}
         />
       </section>
+
+      {snapshot && (
+        <ContainersSection
+          snapshot={snapshot}
+          refreshError={refreshError}
+          colors={colors}
+          data={data}
+          windowSeconds={windowSeconds}
+          expanded={expanded}
+          onToggle={toggleContainer}
+        />
+      )}
     </div>
   );
 }

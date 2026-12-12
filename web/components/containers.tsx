@@ -1,0 +1,339 @@
+"use client";
+
+import { useId, useMemo, useState, type ReactNode } from "react";
+import { StripChart, type StripLine } from "@/components/strip-chart";
+import {
+  containerSeries,
+  groupContainers,
+  isRunning,
+  sparklinePath,
+  stateTone,
+  type ContainerRow,
+  type ContainersSnapshot,
+  type SortKey,
+  type StateTone,
+} from "@/lib/containers";
+import { formatBytes, formatBytesPerSecond, formatCpuShare } from "@/lib/format";
+import { PALETTE } from "@/lib/palette";
+import { latestValue, type SeriesData } from "@/lib/series";
+
+const SPARKLINE_SECONDS = 15 * 60;
+const SPARKLINE_WIDTH = 120;
+const SPARKLINE_HEIGHT = 24;
+const SORT_OPTIONS: { key: SortKey; label: string }[] = [
+  { key: "cpu", label: "CPU" },
+  { key: "memory", label: "Memory" },
+];
+const TONE_CLASSES: Record<StateTone, string> = {
+  running: "text-jade",
+  warning: "text-ember",
+  alarm: "text-rose",
+  stopped: "text-dim",
+};
+const formatShortRate = (value: number) => formatBytesPerSecond(value).replace(/\.0 /, " ");
+
+function recentPoints(data: SeriesData, name: string) {
+  const points = data[name] ?? [];
+  const newest = points.at(-1)?.[0] ?? 0;
+  return points.filter(([timestamp]) => timestamp >= newest - SPARKLINE_SECONDS);
+}
+
+function Sparkline({
+  data,
+  name,
+  color,
+  minimumMax,
+  fromLowest = false,
+}: {
+  data: SeriesData;
+  name: string;
+  color: string;
+  minimumMax: number;
+  fromLowest?: boolean;
+}) {
+  const gradientId = useId();
+  const line = sparklinePath(recentPoints(data, name), SPARKLINE_WIDTH, SPARKLINE_HEIGHT, minimumMax, fromLowest);
+  return (
+    <svg
+      viewBox={`0 0 ${SPARKLINE_WIDTH} ${SPARKLINE_HEIGHT}`}
+      preserveAspectRatio="none"
+      className="h-6 w-full overflow-visible"
+      aria-hidden
+    >
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={color} stopOpacity="0.35" />
+          <stop offset="1" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {line && (
+        <>
+          <path
+            className="sparkline-path"
+            d={`${line} L${SPARKLINE_WIDTH} ${SPARKLINE_HEIGHT} L0 ${SPARKLINE_HEIGHT} Z`}
+            fill={`url(#${gradientId})`}
+          />
+          <path
+            className="sparkline-path"
+            d={line}
+            fill="none"
+            stroke={color}
+            strokeWidth="1.5"
+            vectorEffect="non-scaling-stroke"
+            style={{ filter: `drop-shadow(0 0 3px ${color})` }}
+          />
+        </>
+      )}
+    </svg>
+  );
+}
+
+function Metric({ label, value, children }: { label: string; value: string; children?: ReactNode }) {
+  return (
+    <span className="flex min-w-0 flex-col gap-1">
+      <span className="flex items-baseline gap-1.5 whitespace-nowrap text-sm tabular-nums text-mist">
+        <span className="text-xs text-dim md:sr-only">{label}</span>
+        {value}
+      </span>
+      {children}
+    </span>
+  );
+}
+
+function ContainerCharts({ name, data, windowSeconds }: { name: string; data: SeriesData; windowSeconds: number }) {
+  const series = containerSeries(name);
+  const lines = useMemo(
+    () => ({
+      cpu: [{ name: series.cpu, color: PALETTE.aurora }] as StripLine[],
+      memory: [{ name: series.memory, color: PALETTE.ember }] as StripLine[],
+      network: [
+        { name: series.receive, color: PALETTE.signal },
+        { name: series.transmit, color: PALETTE.signalSoft },
+      ] as StripLine[],
+    }),
+    [series.cpu, series.memory, series.receive, series.transmit],
+  );
+  const latest = (seriesName: string) => latestValue(data[seriesName]);
+  const cpu = latest(series.cpu);
+  const memory = latest(series.memory);
+  const receive = latest(series.receive);
+  const transmit = latest(series.transmit);
+  return (
+    <div className="intro-rise pb-2 pl-0 [animation-duration:500ms] md:pl-7">
+      <StripChart
+        title="CPU, share of one core"
+        summary={<span className="text-2xl font-light tabular-nums text-aurora">{cpu === undefined ? "..." : formatCpuShare(cpu)}</span>}
+        lines={lines.cpu}
+        data={data}
+        windowSeconds={windowSeconds}
+        formatValue={formatCpuShare}
+      />
+      <StripChart
+        title="Memory"
+        summary={<span className="text-2xl font-light tabular-nums text-ember">{memory === undefined ? "..." : formatBytes(memory)}</span>}
+        lines={lines.memory}
+        data={data}
+        windowSeconds={windowSeconds}
+        formatValue={formatBytes}
+      />
+      <StripChart
+        title="Network"
+        summary={
+          <span className="flex flex-col gap-0.5 text-sm tabular-nums">
+            <span className="text-signal">In {receive === undefined ? "waiting" : formatBytesPerSecond(receive)}</span>
+            <span className="text-signal-soft">Out {transmit === undefined ? "waiting" : formatBytesPerSecond(transmit)}</span>
+          </span>
+        }
+        lines={lines.network}
+        data={data}
+        windowSeconds={windowSeconds}
+        formatValue={formatShortRate}
+      />
+    </div>
+  );
+}
+
+export const containerRowId = (name: string) => `container-${name}`;
+
+function ContainerItem({
+  row,
+  data,
+  windowSeconds,
+  expanded,
+  onToggle,
+}: {
+  row: ContainerRow;
+  data: SeriesData;
+  windowSeconds: number;
+  expanded: boolean;
+  onToggle: (name: string) => void;
+}) {
+  const series = containerSeries(row.name);
+  const running = isRunning(row);
+  const live = (name: string, fallback: number | null) => (running ? (latestValue(data[name]) ?? fallback ?? undefined) : undefined);
+  const cpu = live(series.cpu, row.cpu_percent);
+  const memory = live(series.memory, row.memory_bytes);
+  const receive = live(series.receive, row.rx_bytes_per_s);
+  const transmit = live(series.transmit, row.tx_bytes_per_s);
+  const tone = stateTone(row);
+  const panelId = `${containerRowId(row.name)}-charts`;
+  return (
+    <li id={containerRowId(row.name)} className="scroll-mt-6 border-t border-line/70 first:border-t-0">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={() => onToggle(row.name)}
+        className={`container-row w-full rounded-xl px-2 py-3 text-left transition-colors hover:bg-deep/70 ${running ? "" : "opacity-55"}`}
+      >
+        <span className={`state-dot [grid-area:dot] ${TONE_CLASSES[tone]}`} data-tone={tone} aria-hidden />
+        <span className="flex min-w-0 flex-col [grid-area:name]">
+          <span className="truncate font-medium text-mist">{row.name}</span>
+          <span className="flex min-w-0 gap-3 text-xs text-dim">
+            <span className="truncate">{row.image}</span>
+            <span className={`shrink-0 ${tone === "alarm" ? "text-rose" : ""}`}>{row.status}</span>
+          </span>
+        </span>
+        {running && (
+          <span className="grid grid-cols-3 gap-4 [grid-area:metrics]">
+            <Metric label="CPU" value={cpu === undefined ? "..." : formatCpuShare(cpu)}>
+              <Sparkline data={data} name={series.cpu} color={PALETTE.aurora} minimumMax={5} />
+            </Metric>
+            <Metric label="Memory" value={memory === undefined ? "..." : formatBytes(memory)}>
+              <Sparkline data={data} name={series.memory} color={PALETTE.ember} minimumMax={1024 ** 2} fromLowest />
+            </Metric>
+            <span className="flex min-w-0 flex-col justify-center gap-0.5 text-xs tabular-nums">
+              <span className="truncate text-signal">In {receive === undefined ? "..." : formatShortRate(receive)}</span>
+              <span className="truncate text-signal-soft">Out {transmit === undefined ? "..." : formatShortRate(transmit)}</span>
+            </span>
+          </span>
+        )}
+        <svg viewBox="0 0 16 16" className="chevron size-4 text-dim [grid-area:chevron]" aria-hidden>
+          <path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <span className="sr-only">{expanded ? "Hide charts" : "Show charts"}</span>
+      </button>
+      {expanded && (
+        <div id={panelId}>
+          <ContainerCharts name={row.name} data={data} windowSeconds={windowSeconds} />
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function ContainersSection({
+  snapshot,
+  refreshError,
+  colors,
+  data,
+  windowSeconds,
+  expanded,
+  onToggle,
+}: {
+  snapshot: ContainersSnapshot;
+  refreshError: string | null;
+  colors: Map<string | null, string>;
+  data: SeriesData;
+  windowSeconds: number;
+  expanded: Set<string>;
+  onToggle: (name: string) => void;
+}) {
+  const [sortKey, setSortKey] = useState<SortKey>("cpu");
+  const groups = groupContainers(snapshot.containers, sortKey, (row, key) => {
+    const series = containerSeries(row.name);
+    return isRunning(row) ? latestValue(data[key === "cpu" ? series.cpu : series.memory]) : undefined;
+  });
+  const runningCount = snapshot.containers.filter(isRunning).length;
+  const stoppedCount = snapshot.containers.length - runningCount;
+
+  return (
+    <section aria-labelledby="containers-title" className="intro-rise [animation-delay:850ms]">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <h2 id="containers-title" className="text-lg font-medium text-mist">
+            Containers
+          </h2>
+          {snapshot.available && (
+            <p className="text-sm text-dim tabular-nums">
+              {runningCount} running{stoppedCount > 0 && `, ${stoppedCount} stopped`}
+            </p>
+          )}
+        </div>
+        {snapshot.available && snapshot.containers.length > 0 && (
+          <div role="group" aria-label="Sort containers by" className="flex items-center gap-2 text-sm text-dim">
+            <span aria-hidden>Sort by</span>
+            <div className="flex rounded-full border border-line bg-deep/60 p-1">
+              {SORT_OPTIONS.map((option) => (
+                <button
+                  key={option.key}
+                  type="button"
+                  aria-pressed={sortKey === option.key}
+                  onClick={() => setSortKey(option.key)}
+                  className="rounded-full px-3.5 py-1.5 text-sm text-dim transition-colors hover:text-mist aria-pressed:bg-line aria-pressed:text-mist"
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+      {refreshError && <p className="pb-3 text-sm text-ember">{refreshError}</p>}
+
+      {!snapshot.available ? (
+        <div role="status" className="flex items-start gap-4 rounded-2xl border border-ember/40 bg-deep/60 p-5">
+          <span className="live-dot mt-1.5 shrink-0 text-ember" aria-hidden>
+            <span key={snapshot.error} />
+          </span>
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="font-medium text-ember">Docker not reachable</p>
+            <p className="text-sm text-mist">Host readings keep updating. The dashboard checks Docker again every 10 seconds.</p>
+            {snapshot.error && <p className="break-words text-xs text-dim">{snapshot.error}</p>}
+          </div>
+        </div>
+      ) : snapshot.containers.length === 0 ? (
+        <p className="rounded-2xl border border-line bg-deep/60 p-5 text-sm text-dim">
+          No containers yet. Start one and it shows up here within 10 seconds.
+        </p>
+      ) : (
+        <div className="flex flex-col gap-6">
+          <div className="hidden px-2 text-xs text-dim md:grid md:grid-cols-[0.75rem_minmax(0,1.3fr)_minmax(0,2.7fr)_1rem] md:gap-x-3.5" aria-hidden>
+            <span />
+            <span>Name and image</span>
+            <span className="grid grid-cols-3 gap-4">
+              <span>CPU, last 15 min</span>
+              <span>Memory, last 15 min</span>
+              <span>Network</span>
+            </span>
+          </div>
+          {groups.map((group) => {
+            const color = colors.get(group.project) ?? PALETTE.mist;
+            const headingId = `project-${group.project ?? "standalone"}`;
+            return (
+              <div key={group.project ?? ""} role="group" aria-labelledby={headingId}>
+                <h3 id={headingId} className="flex items-center gap-2.5 px-2 pb-1 text-sm font-medium" style={{ color }}>
+                  <span className="size-2 rotate-45 rounded-[2px]" style={{ background: color, boxShadow: `0 0 8px ${color}` }} aria-hidden />
+                  {group.project ?? "Not in a compose project"}
+                  <span className="text-xs font-normal text-dim tabular-nums">{group.rows.length}</span>
+                </h3>
+                <ul>
+                  {group.rows.map((row) => (
+                    <ContainerItem
+                      key={row.id}
+                      row={row}
+                      data={data}
+                      windowSeconds={windowSeconds}
+                      expanded={expanded.has(row.name)}
+                      onToggle={onToggle}
+                    />
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}

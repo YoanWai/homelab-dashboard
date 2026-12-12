@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { formatBytes, formatCelsius, formatLoad, formatPercent } from "@/lib/format";
+import { formatBytes, formatBytesPerSecond, formatCelsius, formatLoad, formatPercent } from "@/lib/format";
 import { useTweened } from "@/lib/motion";
 import { batteryTone, memoryPressureTone, temperatureTone, type Tone } from "@/lib/tones";
 
@@ -11,6 +11,8 @@ export type Readings = {
   memoryUsed?: number;
   memoryTotal?: number;
   disk?: number;
+  diskRead?: number;
+  diskWrite?: number;
   temperature?: number;
   battery?: number;
   memoryPressure?: number;
@@ -37,7 +39,7 @@ function GaugeFigure({
 }) {
   return (
     <figure className="flex min-w-0 flex-col items-center gap-2">
-      <div className="relative aspect-square w-full max-w-28">
+      <div className="relative aspect-square w-full max-w-28 overflow-hidden">
         {children}
         <span className="absolute inset-0 grid place-items-center text-xl font-light text-mist tabular-nums sm:text-2xl">
           {value}
@@ -165,7 +167,7 @@ function Chip({ label, value, tone = "calm" }: { label: string; value?: string; 
 }
 
 export function Readouts({ readings }: { readings: Readings }) {
-  const { temperature, battery, memoryPressure, swap } = readings;
+  const { temperature, battery, memoryPressure, swap, diskRead, diskWrite } = readings;
   return (
     <section aria-label="Current readings" className="flex flex-col gap-8">
       <div className="grid grid-cols-3 gap-3">
@@ -190,6 +192,8 @@ export function Readouts({ readings }: { readings: Readings }) {
           tone={memoryPressureTone(memoryPressure)}
         />
         <Chip label="Swap used" value={swap === undefined ? undefined : formatBytes(swap)} />
+        <Chip label="Disk read" value={diskRead === undefined ? undefined : formatBytesPerSecond(diskRead)} />
+        <Chip label="Disk write" value={diskWrite === undefined ? undefined : formatBytesPerSecond(diskWrite)} />
       </div>
     </section>
   );

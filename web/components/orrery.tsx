@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { particlesPerSecond, travelSeconds } from "@/lib/flow";
-import { formatBytes, formatBytesPerSecond, formatCelsius, formatPercent } from "@/lib/format";
+import { useEffect, useRef, type CSSProperties } from "react";
+import { satelliteGlow, satelliteRadius } from "@/lib/containers";
+import { diskDashSpeed, particlesPerSecond, travelSeconds } from "@/lib/flow";
+import { formatBytes, formatBytesPerSecond, formatCelsius, formatCpuShare, formatPercent } from "@/lib/format";
 import { easeOutCubic, usePrefersReducedMotion } from "@/lib/motion";
 import { PALETTE, withAlpha } from "@/lib/palette";
 import { batteryTone, temperatureTone, type Tone } from "@/lib/tones";
@@ -12,11 +13,15 @@ export type MachineState = {
   memoryUsed?: number;
   memoryTotal?: number;
   disk?: number;
+  diskRead?: number;
+  diskWrite?: number;
   receive?: number;
   transmit?: number;
   temperature?: number;
   battery?: number;
 };
+
+export type Satellite = { name: string; color: string; memory?: number; cpu?: number };
 
 type Vector = { x: number; y: number };
 type Particle = { progress: number; duration: number; wobble: number };
@@ -29,6 +34,7 @@ type Scene = {
   breathPhase: number;
   wavePhase: number;
   orbitAngle: number;
+  satelliteAngle: number;
   dashOffset: number;
   inbound: Lane;
   outbound: Lane;
@@ -57,6 +63,7 @@ function geometry(width: number, height: number) {
     disk: { x: width * 0.83, y: height * 0.86 },
     diskRadius: coreRadius * 0.5,
     orbitRadius: coreRadius * 1.9,
+    satelliteOrbitRadius: coreRadius * 2.25,
   };
 }
 
@@ -162,13 +169,61 @@ function drawText(
   ctx.fillText(text, position.x, position.y);
 }
 
+function drawSatellites(
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  satellites: Satellite[],
+  highlighted: string | null,
+  layout: Geometry,
+  alpha: number,
+): Vector[] {
+  const { core, satelliteOrbitRadius, scale } = layout;
+  const largestMemory = Math.max(0, ...satellites.map((satellite) => satellite.memory ?? 0));
+  ctx.globalCompositeOperation = "lighter";
+  const positions = satellites.map((satellite, index) => {
+    const angle = scene.satelliteAngle + (index / satellites.length) * Math.PI * 2;
+    const center = {
+      x: core.x + Math.cos(angle) * satelliteOrbitRadius,
+      y: core.y + Math.sin(angle) * satelliteOrbitRadius,
+    };
+    const radius = satelliteRadius(satellite.memory, largestMemory) * scale * alpha;
+    const glow = satelliteGlow(satellite.cpu);
+    const isHighlighted = satellite.name === highlighted;
+    if (isHighlighted) {
+      ctx.strokeStyle = withAlpha(satellite.color, 0.35);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(core.x, core.y);
+      ctx.lineTo(center.x, center.y);
+      ctx.stroke();
+    }
+    const haloRadius = radius * (2.2 + 2.8 * glow) + (isHighlighted ? 6 * scale : 0);
+    const halo = ctx.createRadialGradient(center.x, center.y, radius * 0.5, center.x, center.y, haloRadius);
+    halo.addColorStop(0, withAlpha(satellite.color, 0.55 * glow * alpha));
+    halo.addColorStop(1, withAlpha(satellite.color, 0));
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(center.x, center.y, haloRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = withAlpha(satellite.color, (0.35 + 0.65 * glow) * alpha);
+    ctx.beginPath();
+    ctx.arc(center.x, center.y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    return center;
+  });
+  ctx.globalCompositeOperation = "source-over";
+  return positions;
+}
+
 function drawScene(
   ctx: CanvasRenderingContext2D,
   scene: Scene,
   machine: MachineState,
+  satellites: Satellite[],
+  highlighted: string | null,
   intro: number,
   fontFamily: string,
-) {
+): Vector[] {
   const layout = geometry(scene.width, scene.height);
   const { core, coreRadius, scale } = layout;
   const appear = (start: number) => easeOutCubic(Math.min(1, Math.max(0, (intro - start) / 0.5)));
@@ -330,6 +385,15 @@ function drawScene(
   }
   drawText(ctx, machine.disk === undefined ? "..." : formatPercent(scene.shown.disk), disk, 15 * scale, 400, withAlpha(PALETTE.mist, diskAlpha), fontFamily);
   drawText(ctx, "Disk", { x: disk.x, y: disk.y - diskRadius - 14 * scale }, 12 * scale, 600, withAlpha(PALETTE.jade, diskAlpha), fontFamily);
+  if (machine.diskRead !== undefined && machine.diskWrite !== undefined) {
+    ctx.textAlign = "right";
+    const diskTextX = disk.x - diskRadius - 12 * scale;
+    drawText(ctx, `Read ${formatBytesPerSecond(machine.diskRead)}`, { x: diskTextX, y: disk.y - 8 * scale }, 11 * scale, 500, withAlpha(PALETTE.jade, diskAlpha), fontFamily);
+    drawText(ctx, `Write ${formatBytesPerSecond(machine.diskWrite)}`, { x: diskTextX, y: disk.y + 8 * scale }, 11 * scale, 500, withAlpha(PALETTE.jadeSoft, diskAlpha), fontFamily);
+    ctx.textAlign = "center";
+  }
+
+  const satellitePositions = drawSatellites(ctx, scene, satellites, highlighted, layout, appear(0.6));
 
   const chipsAlpha = appear(0.55);
   const chips = [
@@ -363,6 +427,7 @@ function drawScene(
     drawText(ctx, chip.value, { x: center.x, y: center.y - 6 * scale }, 15 * scale, 500, withAlpha(chip.color, chipsAlpha), fontFamily);
     drawText(ctx, chip.label, { x: center.x, y: center.y + 11 * scale }, 10 * scale, 500, withAlpha(PALETTE.dim, chipsAlpha), fontFamily);
   }
+  return satellitePositions;
 }
 
 function targets(machine: MachineState) {
@@ -382,23 +447,44 @@ function describe(machine: MachineState): string {
     machine.disk !== undefined && `disk ${formatPercent(machine.disk)} used`,
     machine.receive !== undefined && `receiving ${formatBytesPerSecond(machine.receive)}`,
     machine.transmit !== undefined && `sending ${formatBytesPerSecond(machine.transmit)}`,
+    machine.diskRead !== undefined && `disk reading ${formatBytesPerSecond(machine.diskRead)}`,
+    machine.diskWrite !== undefined && `disk writing ${formatBytesPerSecond(machine.diskWrite)}`,
     machine.temperature !== undefined && `temperature ${formatCelsius(machine.temperature)}`,
     machine.battery !== undefined && `battery ${formatPercent(machine.battery)}`,
   ].filter(Boolean);
   return parts.length ? `Server diagram: ${parts.join(", ")}` : "Server diagram: waiting for data";
 }
 
-export function Orrery({ machine, pulseKey }: { machine: MachineState; pulseKey: number | null }) {
+function satelliteDetail(satellite: Satellite): string {
+  const cpu = satellite.cpu === undefined ? "CPU waiting" : `CPU ${formatCpuShare(satellite.cpu)}`;
+  return satellite.memory === undefined ? cpu : `${cpu}, ${formatBytes(satellite.memory)}`;
+}
+
+export function Orrery({
+  machine,
+  satellites,
+  pulseKey,
+  onSelectSatellite,
+}: {
+  machine: MachineState;
+  satellites: Satellite[];
+  pulseKey: number | null;
+  onSelectSatellite: (name: string) => void;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const machineRef = useRef(machine);
+  const satellitesRef = useRef(satellites);
+  const highlightedRef = useRef<string | null>(null);
+  const buttonsRef = useRef(new Map<string, HTMLButtonElement>());
   const sceneRef = useRef<Scene | null>(null);
   const redrawRef = useRef<() => void>(() => {});
   const reducedMotion = usePrefersReducedMotion();
 
   useEffect(() => {
     machineRef.current = machine;
+    satellitesRef.current = satellites;
     if (reducedMotion) redrawRef.current();
-  }, [machine, reducedMotion]);
+  }, [machine, satellites, reducedMotion]);
 
   useEffect(() => {
     const scene = sceneRef.current;
@@ -418,6 +504,7 @@ export function Orrery({ machine, pulseKey }: { machine: MachineState; pulseKey:
       breathPhase: 0,
       wavePhase: 0,
       orbitAngle: -Math.PI / 5,
+      satelliteAngle: -Math.PI / 2,
       dashOffset: 0,
       inbound: { particles: [], spawnDebt: 0 },
       outbound: { particles: [], spawnDebt: 0 },
@@ -434,9 +521,17 @@ export function Orrery({ machine, pulseKey }: { machine: MachineState; pulseKey:
       ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     };
 
+    const draw = (intro: number) => {
+      const positions = drawScene(ctx, scene, machineRef.current, satellitesRef.current, highlightedRef.current, intro, fontFamily);
+      satellitesRef.current.forEach((satellite, index) => {
+        const button = buttonsRef.current.get(satellite.name);
+        if (button) button.style.transform = `translate(${positions[index].x}px, ${positions[index].y}px)`;
+      });
+    };
+
     const drawStatic = () => {
       scene.shown = targets(machineRef.current);
-      drawScene(ctx, scene, machineRef.current, 1, fontFamily);
+      draw(1);
     };
 
     let frame = 0;
@@ -452,16 +547,18 @@ export function Orrery({ machine, pulseKey }: { machine: MachineState; pulseKey:
       for (const key of Object.keys(goal) as (keyof typeof goal)[]) {
         scene.shown[key] += (goal[key] - scene.shown[key]) * blend;
       }
+      const diskTraffic = machineNow.diskRead === undefined ? undefined : machineNow.diskRead + (machineNow.diskWrite ?? 0);
       scene.breathPhase += deltaSeconds * Math.PI * 2 * (0.25 + (scene.shown.cpu / 100) * 1.4);
       scene.wavePhase += deltaSeconds * 2.2;
       scene.orbitAngle += deltaSeconds * 0.12;
-      scene.dashOffset -= deltaSeconds * 18;
+      if (highlightedRef.current === null) scene.satelliteAngle -= deltaSeconds * 0.05;
+      scene.dashOffset -= deltaSeconds * diskDashSpeed(diskTraffic);
       scene.ripples = scene.ripples.map((age) => age + deltaSeconds / 1.4).filter((age) => age < 1);
       if (introElapsed > INTRO_SECONDS * 0.5) {
         stepLane(scene.inbound, machineNow.receive, deltaSeconds);
         stepLane(scene.outbound, machineNow.transmit, deltaSeconds);
       }
-      drawScene(ctx, scene, machineNow, introElapsed / INTRO_SECONDS, fontFamily);
+      draw(introElapsed / INTRO_SECONDS);
       frame = requestAnimationFrame(tick);
     };
 
@@ -496,5 +593,45 @@ export function Orrery({ machine, pulseKey }: { machine: MachineState; pulseKey:
     };
   }, [reducedMotion]);
 
-  return <canvas ref={canvasRef} role="img" aria-label={describe(machine)} className="block h-full w-full" />;
+  const highlight = (name: string | null) => {
+    highlightedRef.current = name;
+    redrawRef.current();
+  };
+
+  return (
+    <>
+      <canvas ref={canvasRef} role="img" aria-label={describe(machine)} className="block h-full w-full" />
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        {satellites.map((satellite) => {
+          const detail = satelliteDetail(satellite);
+          return (
+            <button
+              key={satellite.name}
+              ref={(node) => {
+                if (!node) return;
+                buttonsRef.current.set(satellite.name, node);
+                return () => {
+                  buttonsRef.current.delete(satellite.name);
+                };
+              }}
+              type="button"
+              className="satellite"
+              style={{ "--satellite-color": satellite.color } as CSSProperties}
+              aria-label={`Container ${satellite.name}, ${detail}. Show details`}
+              onClick={() => onSelectSatellite(satellite.name)}
+              onFocus={() => highlight(satellite.name)}
+              onBlur={() => highlight(null)}
+              onPointerEnter={() => highlight(satellite.name)}
+              onPointerLeave={() => highlight(null)}
+            >
+              <span className="satellite-label" aria-hidden>
+                <span className="font-medium text-mist">{satellite.name}</span>
+                <span className="text-dim tabular-nums">{detail}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
 }

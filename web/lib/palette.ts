@@ -9,6 +9,7 @@ export const PALETTE = {
   signal: "#3EE6FF",
   signalSoft: "#9FF3FF",
   jade: "#4FE0B0",
+  jadeSoft: "#B0F5DE",
   rose: "#FF5C8A",
 } as const;
 
