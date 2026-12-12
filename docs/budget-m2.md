@@ -6,38 +6,38 @@ Date: 2026-12-12. Host: a home server (Ubuntu, amd64 laptop, 16 cores, 15.6 GB R
 
 | Metric | Target | Idle (no tab) | One Chrome tab open | Result |
 |---|---|---|---|---|
-| Python memory, launcher + API (RSS sum) | under 100 MB | 97.4 MB (36.8 + 60.6) | 98.1 MB (36.8 + 61.3) | Met, under 3 MB margin |
-| Next.js memory (RSS) | under 200 MB | 84.0 MB | 100.6 MB | Met |
-| Average CPU, whole container | under 1% of one core | 0.95% (peak 13.38%) | 1.34% (peak 21.86%) | Idle met with 0.05 points to spare. With a tab open: missed |
+| Python memory, launcher + API (RSS sum) | under 100 MB | 97.4 MB (36.8 + 60.6) | 99.7 MB (36.7 + 63.0) | Met, with 0.3 MB margin with a tab |
+| Next.js memory (RSS) | under 200 MB | 84.0 MB | 98.9 MB | Met |
+| Average CPU, whole container | under 1% of one core | 0.95% (peak 13.38%), run before the healthcheck fix | 0.77% (peak 7.22%), after the healthcheck fix | Met |
 | SQLite size after one year | under 1 GB | see below | see below | Estimated, not measured: about 82 MB |
 
 Both Python processes count against the 100 MB target (launcher 36.8 MB, API 60.6 and 61.3 MB). RSS sums can count shared pages twice, so the true total is at or below the sum.
 
-Other readings: container memory peak 116.7 MiB idle and 117.4 MiB with a tab. Runs: idle 18:09 to 18:19, tab 18:29 to 18:39 (Israel time; the run end stamps printed by the script are 18:19 and 18:39).
+Other readings: container memory peak 116.7 MiB idle and 124.6 MiB with a tab. Runs (Israel time): idle 18:09 to 18:19 (Python healthcheck), first tab run 18:29 to 18:39 (Python healthcheck), final tab run 19:10 to 19:20 (bash healthcheck). The idle run was not repeated after the healthcheck change, so its 0.95% includes the old healthcheck.
 
-### Proxy container
+The final tab run's Python total is 99.7 MB, 0.3 MB under the target, within the run to run spread seen so far (97.4 to 99.7 MB). The memory margin is effectively gone.
 
-One `docker stats --no-stream` reading after the runs: 0.00% CPU, 21.4 MiB of its 32 MiB limit. This is a single reading, not a 10 minute average. The proxy has no network and only answers one list request every 10 s.
+## History: first tab run missed, then fixed
 
-## Misses
+First with-tab run (18:29 to 18:39, Python healthcheck): CPU average 1.34% (peak 21.86%), Python 98.1 MB, Next.js 100.6 MB, container memory peak 117.4 MiB. That missed the 1% CPU target.
 
-- CPU with a tab open: 1.34% average against the 1% target, a miss of 0.34 points. The idle run is under target (0.95%) but close.
-- The milestone 1 numbers were 0.59% idle and 0.68% with a tab. Milestone 2 collects 25 containers (a list call plus cgroup reads for 18 running ones every 10 s) and the page streams 86 series, so some increase is expected. The split of the increase between collection, the stream to the tab and the Next.js server was not profiled.
-- Not revised: the target stays at 1%. Reducing the cost is follow-up work.
+Cause, measured on 2026-12-12 through the cgroup counter: the compose healthcheck started a fresh Python process every 30 s and one run cost 215,116 microseconds of CPU (including the `docker exec` overhead), about 0.7% of one core on average. A 0.215 s burst inside one `docker stats` reading (about a second) is about 21% of a core, the size of the peaks seen (13.38% idle, 21.86% tab). I did not capture which sample held each peak, so the link to each peak is consistent but not proven.
 
-### The CPU peaks (13.38% idle, 21.86% tab)
+Fix (`fix: cheap bash healthcheck`): the healthcheck now uses bash's `/dev/tcp` and `grep` to request `/api/health` and check for `"status":"ok"`. The container reports healthy. Three manual runs of the same command through `docker exec` cost 43,507, 53,674 and 42,632 microseconds of cgroup CPU, about 0.045 s each (a fifth of the Python check), and a closed port returns exit code 1. Result: with-tab CPU average 0.77% (peak 7.22%) in the final run.
 
-Partly tied to the compose healthcheck. A single healthcheck run (a fresh Python process every 30 s) was measured on 2026-12-12 through the cgroup counter: 215,116 microseconds of CPU, including the `docker exec` overhead. `docker stats --no-stream` computes CPU over about a second, so a 0.215 s burst inside one reading is about 21% of a core, the same size as the peaks. Also measured: 60 s of total container CPU was 941,195 microseconds (1.57% of one core, tab open), so two healthchecks in that minute (about 0.43 s, if two ran) would be roughly half of it. I did not capture which sample held each peak, so the link to the healthcheck is consistent with the numbers but not proven for every peak.
+Proxy container: one `docker stats --no-stream` reading after the first runs, 0.00% CPU and 21.4 MiB of its 32 MiB limit (a single reading, not an average). It has no network and answers one list request every 10 s.
+
+Not done: the idle run was not repeated with the bash healthcheck, and the split of the remaining CPU between collection, the stream and Next.js was not profiled.
 
 ## SQLite
 
 Sizes in bytes:
 
-| File | Idle start | Idle end | Tab start | Tab end |
-|---|---|---|---|---|
-| dashboard.db | 110,592 | 221,184 | 221,184 | 368,640 |
-| dashboard.db-wal | 2,649,192 | 4,214,792 | 4,214,792 | 4,288,952 |
-| dashboard.db-shm | 32,768 | 32,768 | 32,768 | 32,768 |
+| File | Idle start | Idle end | First tab start | First tab end | Final tab start | Final tab end |
+|---|---|---|---|---|---|---|
+| dashboard.db | 110,592 | 221,184 | 221,184 | 368,640 | 569,344 | 667,648 |
+| dashboard.db-wal | 2,649,192 | 4,214,792 | 4,214,792 | 4,288,952 | 1,528,552 | 4,457,872 |
+| dashboard.db-shm | 32,768 | 32,768 | 32,768 | 32,768 | 32,768 | 32,768 |
 
 The WAL is reused after checkpoints, so file growth is not write volume. The main file grew 258,048 bytes over both runs (20 minutes) while retention tiers were still filling.
 

@@ -60,9 +60,9 @@ Measured on a home server (Ubuntu, amd64 laptop, 16 cores, 15.6 GB RAM, Docker, 
 
 | Metric | Target | Idle | One browser tab |
 |---|---|---|---|
-| Python memory | under 100 MB | 97.4 MB | 98.1 MB |
-| Next.js memory | under 200 MB | 84.0 MB | 100.6 MB |
-| Container CPU (average) | under 1% of one core | 0.95% | 1.34% (missed) |
+| Python memory | under 100 MB | 97.4 MB | 99.7 MB |
+| Next.js memory | under 200 MB | 84.0 MB | 98.9 MB |
+| Container CPU (average) | under 1% of one core | 0.95% | 0.77% |
 | SQLite after one year | under 1 GB | about 82 MB (estimated) | |
 
 ## Roadmap
