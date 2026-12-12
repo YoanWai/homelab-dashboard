@@ -14,19 +14,21 @@ A self-hosted dashboard for a home server. Python (FastAPI) collects host metric
 
 ## Quick start
 
+Requirements: Linux with cgroup v2 and Docker using the systemd cgroup driver (`docker info` shows `Cgroup Driver: systemd` and `Cgroup Version: 2`). Per-container metrics are read from `/sys/fs/cgroup/system.slice/docker-<id>.scope`. Without that layout the containers list still shows, metrics stay empty and the log warns once per container.
+
 ```sh
 cp dashboard.example.yaml dashboard.yaml
+echo "DOCKER_GID=$(getent group docker | cut -d: -f3)" > .env
 sudo mkdir -p /var/lib/homelab-dashboard/disk-probe
+sudo install -d -o 10002 -g 10001 -m 2750 /var/lib/homelab-dashboard/socket
 docker compose up -d --build
 ```
 
 Open http://127.0.0.1:7110.
 
-The compose file also starts `socket-proxy` ([wollomatic/socket-proxy](https://github.com/wollomatic/socket-proxy)). It has no network, mounts `/var/run/docker.sock` read-only and allows a single request, `GET /containers/json`. Inspect, logs and every other path are denied. Its socket lives in a host directory owned by uid 10001 with mode 0600, so only the dashboard user can use it. Create the directory and set the docker group id in `compose.yaml` (`user: "10001:<gid>"`, from `getent group docker`) before the first start:
+The compose file also starts `socket-proxy` ([wollomatic/socket-proxy](https://github.com/wollomatic/socket-proxy)). It has no network, mounts `/var/run/docker.sock` read-only and allows a single request, `GET /containers/json`. Inspect, logs and every other path are denied. The proxy runs as uid 10002 with the host docker group (`DOCKER_GID` in `.env`, required). The dashboard runs as uid 10001, group 10001. The socket directory has the setgid bit and group 10001, so the proxy's socket (mode 0660) belongs to group 10001 and only the dashboard can connect.
 
-```sh
-sudo install -d -o 10001 -g 0 -m 0700 /var/lib/homelab-dashboard/socket
-```
+Containers on the host network or sharing another container's network (`network_mode: host`, `container:...`, `service:...`) show "Host network" or "Shared network" instead of rates, because their counters are not their own.
 
 The dashboard runs with `pid: host` so cgroup process ids resolve to `/host/proc/<pid>/net/dev` for per-container network rates. That shows it the host process list, which the read-only `/host/proc` mount already exposes. It stays non-root with `no-new-privileges` and every capability dropped. See [docs/design.md](docs/design.md).
 
@@ -64,12 +66,16 @@ Local dev: run `uv run python -m dashboard serve --config dashboard.yaml` (API o
 
 Measured on a home server (Ubuntu, amd64 laptop, 16 cores, 15.6 GB RAM, Docker, 25 containers). Details in [docs/budget-m2.md](docs/budget-m2.md).
 
-| Metric | Target | Idle | One browser tab |
-|---|---|---|---|
-| Python memory | under 100 MB | 97.4 MB | 99.7 MB |
-| Next.js memory | under 200 MB | 84.0 MB | 98.9 MB |
-| Container CPU (average) | under 1% of one core | 0.95% | 0.77% |
-| SQLite after one year | under 1 GB | about 82 MB (estimated) | |
+Latest run (idle, 5 minutes, after the lean launcher):
+
+| Metric | Target | Measured |
+|---|---|---|
+| Python memory (launcher + API) | under 100 MB | 74.5 MB |
+| Next.js memory | under 200 MB | 83.2 MB |
+| Container CPU (average) | under 1% of one core | 0.80% |
+| SQLite after one year | under 1 GB | about 82 MB (estimated, may be 1.5 to 2 times that, see the budget doc) |
+
+Earlier runs, kept as history in the budget doc: Python 97.4 MB idle and 99.7 MB with a tab, Next.js 84.0 and 98.9 MB, CPU 0.95% and 0.77%.
 
 ## Roadmap
 

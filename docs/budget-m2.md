@@ -2,7 +2,18 @@
 
 Date: 2026-12-12. Host: a home server (Ubuntu, amd64 laptop, 16 cores, 15.6 GB RAM, Docker, 25 containers of which 18 running; dashboard container `homelab-dashboard-dashboard-1`, 512 MiB limit; proxy container `homelab-dashboard-socket-proxy-1`, 32 MiB limit). Tool: `scripts/measure-budget.sh CONTAINER 10`, one sample every 10 s, 60 samples per run. 86 series are stored (14 host, 72 container).
 
-## Target vs measured
+## Latest numbers
+
+From the run after the stricter proxy and lean launcher (idle, 5 minutes, details in the last section):
+
+| Metric | Target | Measured |
+|---|---|---|
+| Python memory, launcher + API (RSS sum) | under 100 MB | 74.5 MB (13.0 + 61.5) |
+| Next.js memory (RSS) | under 200 MB | 83.2 MB |
+| Average CPU, whole container | under 1% of one core | 0.80% (peak 4.96%) |
+| SQLite size after one year | under 1 GB | Estimated, not measured: about 82 MB, possibly 1.5 to 2 times that (see below) |
+
+## History: first runs
 
 | Metric | Target | Idle (no tab) | One Chrome tab open | Result |
 |---|---|---|---|---|
@@ -13,7 +24,7 @@ Date: 2026-12-12. Host: a home server (Ubuntu, amd64 laptop, 16 cores, 15.6 GB R
 
 Both Python processes count against the 100 MB target (launcher 36.8 MB, API 60.6 and 61.3 MB). RSS sums can count shared pages twice, so the true total is at or below the sum.
 
-Other readings: container memory peak 116.7 MiB idle and 124.6 MiB with a tab. Runs (Israel time): idle 18:09 to 18:19 (Python healthcheck), first tab run 18:29 to 18:39 (Python healthcheck), final tab run 19:10 to 19:20 (bash healthcheck). The idle run was not repeated after the healthcheck change, so its 0.95% includes the old healthcheck.
+Other readings: container memory peak 116.7 MiB idle and 124.6 MiB with a tab. Runs (local time): idle 18:09 to 18:19 (Python healthcheck), first tab run 18:29 to 18:39 (Python healthcheck), final tab run 19:10 to 19:20 (bash healthcheck). The idle run was not repeated after the healthcheck change, so its 0.95% includes the old healthcheck.
 
 The final tab run's Python total is 99.7 MB, 0.3 MB under the target, within the run to run spread seen so far (97.4 to 99.7 MB). The memory margin is effectively gone.
 
@@ -49,11 +60,12 @@ Not measured. Assumptions and the reading they rest on:
 - Rows per series at steady state under the retention design (1 min for 24 h, 10 min for 30 d, 1 h for 1 y): 1,440 + 4,320 + 8,760 = 14,520.
 - Series count read live: 86 (`select count(distinct series) from points`). Row counts at that time: 7,106 one-minute, 700 ten-minute, 160 one-hour.
 - Main file after one year: 86 x 14,520 x 62 bytes, about 77 MB. Adding a WAL near 4.3 MB (as observed) gives about 82 MB.
+- The 62 bytes per row came from short host series names. Container series names (`container:<name>:net.rx_bytes_per_s`) are longer and repeat in every row and index entry, so the real figure is likely 1.5 to 2 times higher, about 120 to 160 MB. That range is not measured.
 - Series count follows the number of containers (4 series each), and container names that come and go leave series behind until they are pruned. Even 10 times more series stays under 1 GB.
 
 ## After stricter proxy and lean launcher
 
-Date: 2026-12-12, idle run (no browser tab), 19:32 to 19:37 Israel time, `scripts/measure-budget.sh homelab-dashboard-dashboard-1 5` (30 samples, one every 10 s). Changes since the runs above: the proxy is now `wollomatic/socket-proxy` with a one-path allowlist, and the `launch` path imports only the standard library (`os`, `signal`, `sys`, `threading`, `time`), reads `python_port` with a plain line parse and starts children with `os.posix_spawnp` instead of `subprocess`. Importing `subprocess` pulls in `re` and `locale`, which cost about 5 MB in the launcher.
+Date: 2026-12-12, idle run (no browser tab), 19:32 to 19:37 local time, `scripts/measure-budget.sh homelab-dashboard-dashboard-1 5` (30 samples, one every 10 s). Changes since the runs above: the proxy is now `wollomatic/socket-proxy` with a one-path allowlist, and the `launch` path imports only the standard library (`os`, `signal`, `sys`, `threading`, `time`), reads `python_port` with a plain line parse and starts children with `os.posix_spawnp` instead of `subprocess`. Measured launcher RSS per step: lazy imports of settings, uvicorn and argparse 18.0 MB, then no `logging` 15.8 MB, then no `subprocess` 13.3 MB.
 
 | Metric | Target | Measured |
 |---|---|---|
