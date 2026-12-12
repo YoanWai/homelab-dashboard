@@ -34,6 +34,34 @@ export function containerSeries(name: string) {
   };
 }
 
+export const SPARKLINE_SECONDS = 15 * 60;
+const CONTAINER_PREFIX = "container:";
+
+export function parseContainerSeries(seriesName: string): string | null {
+  if (!seriesName.startsWith(CONTAINER_PREFIX)) return null;
+  const rest = seriesName.slice(CONTAINER_PREFIX.length);
+  const metricStart = rest.lastIndexOf(":");
+  return metricStart > 0 ? rest.slice(0, metricStart) : null;
+}
+
+export function seriesWindowSeconds(seriesName: string, windowSeconds: number, expanded: Set<string>): number {
+  const container = parseContainerSeries(seriesName);
+  return container === null || expanded.has(container) ? windowSeconds : Math.min(SPARKLINE_SECONDS, windowSeconds);
+}
+
+export function pruneContainerSeries(data: Record<string, Point[]>, present: Set<string>): Record<string, Point[]> {
+  const kept = Object.entries(data).filter(([name, points]) => {
+    const container = parseContainerSeries(name);
+    return points.length > 0 && (container === null || present.has(container));
+  });
+  return kept.length === Object.keys(data).length ? data : Object.fromEntries(kept);
+}
+
+export function retainPresent(expanded: Set<string>, present: Set<string>): Set<string> {
+  const kept = [...expanded].filter((name) => present.has(name));
+  return kept.length === expanded.size ? expanded : new Set(kept);
+}
+
 export const isRunning = (row: ContainerRow) => row.state === "running";
 
 const snapshotValue = (row: ContainerRow, key: SortKey) => (key === "cpu" ? row.cpu_percent : row.memory_bytes);

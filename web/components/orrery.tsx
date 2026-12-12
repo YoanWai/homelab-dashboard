@@ -483,6 +483,7 @@ export function Orrery({
   useEffect(() => {
     machineRef.current = machine;
     satellitesRef.current = satellites;
+    if (!satellites.some((satellite) => satellite.name === highlightedRef.current)) highlightedRef.current = null;
     if (reducedMotion) redrawRef.current();
   }, [machine, satellites, reducedMotion]);
 

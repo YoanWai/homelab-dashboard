@@ -26,3 +26,21 @@ test("finds the newest timestamp across series", () => {
   expect(newestTimestamp({ a: [[5, 1], [9, 2]], b: [[12, 3]] })).toBe(12);
   expect(newestTimestamp({})).toBe(-Infinity);
 });
+
+test("appends newer points without copying or sorting and keeps untouched series as the same array", () => {
+  const untouched: Point[] = [[100, 1], [200, 2]];
+  expect(mergePoints(untouched, [], 500, 300)).toBe(untouched);
+  expect(mergePoints([[100, 1], [200, 2]], [[300, 3], [400, 4]], 250, 400)).toEqual([[200, 2], [300, 3], [400, 4]]);
+  expect(mergePoints([[100, 1]], [], 10, 400)).toEqual([]);
+});
+
+test("falls back to a full merge when incoming points overlap or arrive out of order", () => {
+  expect(mergePoints([[100, 1], [200, 2]], [[150, 9], [300, 3]], 500, 300)).toEqual([[100, 1], [150, 9], [200, 2], [300, 3]]);
+  expect(mergePoints([[100, 1]], [[300, 3], [200, 2]], 500, 300)).toEqual([[100, 1], [200, 2], [300, 3]]);
+});
+
+test("trims each series by its own window", () => {
+  const current = { host: [[100, 1], [900, 2]] as Point[], spark: [[100, 1], [900, 2]] as Point[] };
+  const out = mergeSeries(current, { host: [[1000, 3]] }, 3600, (name) => (name === "spark" ? 300 : 3600));
+  expect(out).toEqual({ host: [[100, 1], [900, 2], [1000, 3]], spark: [[900, 2]] });
+});

@@ -1,5 +1,5 @@
 import { Dashboard } from "@/components/dashboard";
-import { containerSeries, isRunning, type ContainersSnapshot } from "@/lib/containers";
+import { containerSeries, isRunning, SPARKLINE_SECONDS, type ContainersSnapshot } from "@/lib/containers";
 import { fetchSeriesWindow, type CardSpec } from "@/lib/series";
 
 export const dynamic = "force-dynamic";
@@ -30,9 +30,11 @@ export default async function Home() {
     const series = containerSeries(row.name);
     return [series.cpu, series.memory];
   });
-  const initial = await fetchSeriesWindow(PYTHON_URL, [...seriesNames, ...sparklineNames], INITIAL_WINDOW_SECONDS, {
-    cache: "no-store",
-  });
+  const [hostHistory, sparklineHistory] = await Promise.all([
+    fetchSeriesWindow(PYTHON_URL, seriesNames, INITIAL_WINDOW_SECONDS, { cache: "no-store" }),
+    fetchSeriesWindow(PYTHON_URL, sparklineNames, SPARKLINE_SECONDS, { cache: "no-store" }),
+  ]);
+  const initial = { ...hostHistory, ...sparklineHistory };
 
   return (
     <main>

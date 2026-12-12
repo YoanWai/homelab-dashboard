@@ -7,6 +7,7 @@ import {
   groupContainers,
   isRunning,
   sparklinePath,
+  SPARKLINE_SECONDS,
   stateTone,
   type ContainerRow,
   type ContainersSnapshot,
@@ -17,7 +18,6 @@ import { formatBytes, formatBytesPerSecond, formatCpuShare } from "@/lib/format"
 import { PALETTE } from "@/lib/palette";
 import { latestValue, type SeriesData } from "@/lib/series";
 
-const SPARKLINE_SECONDS = 15 * 60;
 const SPARKLINE_WIDTH = 120;
 const SPARKLINE_HEIGHT = 24;
 const SORT_OPTIONS: { key: SortKey; label: string }[] = [

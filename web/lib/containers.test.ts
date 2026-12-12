@@ -3,6 +3,10 @@ import {
   containerSeries,
   formatUptime,
   groupContainers,
+  parseContainerSeries,
+  pruneContainerSeries,
+  retainPresent,
+  seriesWindowSeconds,
   satelliteGlow,
   satelliteRadius,
   sparklinePath,
@@ -96,4 +100,37 @@ test("sizes satellites by memory share and lights them by cpu", () => {
   expect(satelliteGlow(undefined)).toBe(0.15);
   expect(satelliteGlow(0)).toBe(0.15);
   expect(satelliteGlow(250)).toBe(1);
+});
+
+test("parses the container out of a series name, dots and dashes included", () => {
+  expect(parseContainerSeries("container:media.jelly-fin_1:net.rx_bytes_per_s")).toBe("media.jelly-fin_1");
+  expect(parseContainerSeries(containerSeries("app.web").cpu)).toBe("app.web");
+  expect(parseContainerSeries("server.cpu.percent")).toBeNull();
+  expect(parseContainerSeries("container:broken")).toBeNull();
+});
+
+test("keeps the chart window for host and expanded containers and 15 minutes for the rest", () => {
+  const expanded = new Set(["db"]);
+  expect(seriesWindowSeconds("server.cpu.percent", 86400, expanded)).toBe(86400);
+  expect(seriesWindowSeconds(containerSeries("db").memory, 86400, expanded)).toBe(86400);
+  expect(seriesWindowSeconds(containerSeries("web").cpu, 86400, expanded)).toBe(900);
+  expect(seriesWindowSeconds(containerSeries("web").cpu, 600, expanded)).toBe(600);
+});
+
+test("prunes series of removed containers and empty series, and keeps the object when nothing changes", () => {
+  const data = {
+    "server.cpu.percent": [[1, 2]] as [number, number][],
+    "server.battery.percent": [] as [number, number][],
+    [containerSeries("web").cpu]: [[1, 2]] as [number, number][],
+    [containerSeries("gone").cpu]: [[1, 2]] as [number, number][],
+  };
+  expect(Object.keys(pruneContainerSeries(data, new Set(["web"])))).toEqual(["server.cpu.percent", containerSeries("web").cpu]);
+  const clean = { "server.cpu.percent": [[1, 2]] as [number, number][] };
+  expect(pruneContainerSeries(clean, new Set())).toBe(clean);
+});
+
+test("drops expanded containers that disappeared and keeps the set when all remain", () => {
+  const expanded = new Set(["web", "gone"]);
+  expect([...retainPresent(expanded, new Set(["web", "db"]))]).toEqual(["web"]);
+  expect(retainPresent(expanded, new Set(["web", "gone"]))).toBe(expanded);
 });

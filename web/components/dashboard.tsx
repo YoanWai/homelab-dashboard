@@ -5,7 +5,14 @@ import { ContainersSection, containerRowId } from "@/components/containers";
 import { Orrery, type Satellite } from "@/components/orrery";
 import { Readouts } from "@/components/readouts";
 import { StripChart, type StripLine } from "@/components/strip-chart";
-import { containerSeries, formatUptime, isRunning, projectColors, type ContainersSnapshot } from "@/lib/containers";
+import {
+  containerSeries,
+  formatUptime,
+  isRunning,
+  projectColors,
+  retainPresent,
+  type ContainersSnapshot,
+} from "@/lib/containers";
 import { formatBytes, formatBytesPerSecond, formatLoad, formatPercent } from "@/lib/format";
 import { useTweened } from "@/lib/motion";
 import { PALETTE } from "@/lib/palette";
@@ -112,16 +119,29 @@ export function Dashboard({
   initialContainers: ContainersSnapshot | null;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const historyNames = useMemo(
-    () => [...seriesNames, ...[...expanded].flatMap((name) => Object.values(containerSeries(name)))],
-    [seriesNames, expanded],
-  );
-  const { data, windowSeconds, changeWindow, loadSeries, connection, lastEventAt, historyError } = useLiveSeries(
-    initial,
-    initialWindowSeconds,
-    historyNames,
-  );
   const { snapshot, refreshError } = useContainers(initialContainers);
+  const sources = useMemo(
+    () => ({
+      historyNames: [...seriesNames, ...[...expanded].flatMap((name) => Object.values(containerSeries(name)))],
+      sparklineNames: (snapshot?.containers ?? []).filter(isRunning).flatMap((row) => {
+        const series = containerSeries(row.name);
+        return [series.cpu, series.memory];
+      }),
+      expanded,
+    }),
+    [seriesNames, expanded, snapshot],
+  );
+  const { data, windowSeconds, changeWindow, loadSeries, pruneContainers, connection, lastEventAt, historyError } =
+    useLiveSeries(initial, initialWindowSeconds, sources);
+  const [prunedFor, setPrunedFor] = useState(snapshot);
+  if (snapshot !== prunedFor) {
+    setPrunedFor(snapshot);
+    if (snapshot?.available) {
+      const present = new Set(snapshot.containers.map((row) => row.name));
+      setExpanded((current) => retainPresent(current, present));
+      pruneContainers(present);
+    }
+  }
   const latest = (name: string) => latestValue(data[name]);
   const uptime = latest(SERIES.uptime);
 
