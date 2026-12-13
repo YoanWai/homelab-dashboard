@@ -12,11 +12,13 @@ class Receiver:
     def __init__(self, status: int = 204):
         self.status = status
         self.requests: list[tuple[str, str]] = []
+        self.user_agents: list[str | None] = []
         receiver = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 receiver.requests.append((self.command, self.path))
+                receiver.user_agents.append(self.headers.get("User-Agent"))
                 self.send_response(receiver.status)
                 self.end_headers()
 
@@ -50,6 +52,11 @@ def test_ping_posts_to_url_from_file(tmp_path, receiver):
     pinger.ping(100.0)
     assert receiver.requests == [("POST", "/ping/secret-token")]
     assert pinger.status() == {"configured": True, "last_ok": 100.0, "last_error": None}
+
+
+def test_ping_sends_its_own_user_agent(tmp_path, receiver):
+    WatchPinger(write_url(tmp_path, receiver.url)).ping(100.0)
+    assert receiver.user_agents == ["homelab-dashboard"]
 
 
 def test_failure_warns_once_per_streak_and_logs_recovery_without_url(tmp_path, receiver, caplog):

@@ -20,7 +20,8 @@ class WatchPinger:
     def ping(self, now: float) -> None:
         try:
             url = self._url_file.read_text().strip()
-            request = urllib.request.Request(url, method="POST")
+            # Cloudflare refuses the default Python-urllib agent (error 1010)
+            request = urllib.request.Request(url, method="POST", headers={"User-Agent": "homelab-dashboard"})
             with urllib.request.urlopen(request, timeout=PING_TIMEOUT_SECONDS):
                 pass
         except Exception as error:
