@@ -1,10 +1,29 @@
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 
 import yaml
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from dashboard.alerts.rules import ThresholdRule
+from dashboard.alerts.rules import Severity, ThresholdRule
+
+HEARTBEAT_NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+
+
+class HeartbeatSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    period_seconds: int = Field(gt=0)
+    grace_seconds: int = Field(ge=0)
+    severity: Severity = "warning"
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, name: str) -> str:
+        if not HEARTBEAT_NAME.fullmatch(name):
+            raise ValueError("heartbeat name must match [A-Za-z0-9_.-]{1,64}")
+        return name
 
 
 class AlertSettings(BaseModel):
@@ -48,6 +67,15 @@ class Settings(BaseModel):
     python_port: int = 8001
     plugins: list[str] = ["server"]
     alerts: AlertSettings | None = None
+    heartbeats: list[HeartbeatSpec] = []
+
+    @model_validator(mode="after")
+    def reject_duplicate_heartbeats(self) -> "Settings":
+        names = [spec.name for spec in self.heartbeats]
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        if duplicates:
+            raise ValueError(f"duplicate heartbeat names: {', '.join(duplicates)}")
+        return self
 
     @model_validator(mode="after")
     def require_containers_plugin_for_container_rules(self) -> "Settings":

@@ -6,7 +6,10 @@ const nextConfig: NextConfig = {
   output: "standalone",
   compress: false,
   async rewrites() {
-    return [{ source: "/api/:path*", destination: `${pythonUrl}/api/:path*` }];
+    return [
+      { source: "/api/:path*", destination: `${pythonUrl}/api/:path*` },
+      { source: "/ping/:path*", destination: `${pythonUrl}/ping/:path*` },
+    ];
   },
   turbopack: {
     rules: {

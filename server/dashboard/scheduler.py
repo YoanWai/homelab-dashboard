@@ -4,6 +4,7 @@ import time
 from collections.abc import Awaitable, Callable
 
 from dashboard.alerts.engine import AlertEngine, container_signals
+from dashboard.heartbeats import HeartbeatRegistry
 from dashboard.live import Hub
 from dashboard.plugins.base import Plugin
 from dashboard.storage import Store
@@ -39,6 +40,7 @@ async def run_scheduler(
     flush_seconds: int,
     stop: asyncio.Event,
     engine: AlertEngine | None = None,
+    heartbeats: HeartbeatRegistry | None = None,
 ) -> None:
     def collector(plugin: Plugin) -> Callable[[], Awaitable[None]]:
         async def collect_once() -> None:
@@ -60,6 +62,8 @@ async def run_scheduler(
         containers = next((plugin for plugin in plugins if plugin.name == "containers"), None)
         if engine.expected_running and containers is not None:
             external = container_signals(getattr(containers, "snapshot")(), engine.expected_running)
+        if heartbeats is not None:
+            external = [*external, *heartbeats.signals(now)]
         engine.evaluate(now, store.latest(engine.series_names, now), external)
 
     async def alerts() -> None:

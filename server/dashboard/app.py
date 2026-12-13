@@ -1,15 +1,17 @@
 import asyncio
 import dataclasses
 import json
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from dashboard.alerts.engine import AlertEngine, build_engine
+from dashboard.heartbeats import HeartbeatRegistry
 from dashboard.live import Hub
 from dashboard.plugins import build_plugins
 from dashboard.plugins.base import CardSpec, Plugin
@@ -48,12 +50,13 @@ def create_app(
     store = Store(settings.db_path) if store is None else store
     hub = Hub() if hub is None else hub
     engine = build_engine(settings, store) if engine is None else engine
+    heartbeats = HeartbeatRegistry(store, settings.heartbeats)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         stop = asyncio.Event()
         scheduler = asyncio.create_task(
-            run_scheduler(plugins, store, hub, settings.flush_seconds, stop, engine)
+            run_scheduler(plugins, store, hub, settings.flush_seconds, stop, engine, heartbeats)
         )
         yield
         stop.set()
@@ -117,6 +120,22 @@ def create_app(
             "active": [alert_json(state) for state in store.alerts_active()],
             "recent": [alert_json(state) for state in store.alerts_recent(RECENT_ALERTS)],
         }
+
+    @app.get("/api/heartbeats")
+    def heartbeat_list() -> list[dict]:
+        return [dataclasses.asdict(status) for status in heartbeats.states(time.time())]
+
+    @app.get("/api/heartbeats/{name}/url")
+    def heartbeat_url(name: str) -> dict[str, str]:
+        if name not in heartbeats.specs:
+            raise HTTPException(status_code=404, detail="unknown heartbeat")
+        return {"path": f"/ping/{heartbeats.token_for(name)}"}
+
+    @app.api_route("/ping/{token}", methods=["GET", "POST", "HEAD"], response_class=PlainTextResponse)
+    def ping(token: str) -> str:
+        if not heartbeats.record_ping(token, time.time()):
+            raise HTTPException(status_code=404, detail="not found")
+        return "ok"
 
     @app.get("/api/stream")
     def stream() -> StreamingResponse:

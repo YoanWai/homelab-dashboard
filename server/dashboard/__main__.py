@@ -31,6 +31,7 @@ def serve() -> None:
     import uvicorn
 
     from dashboard.app import create_app
+    from dashboard.heartbeats import RedactPingTokens
     from dashboard.settings import load_settings
 
     parser = argparse.ArgumentParser(prog="dashboard")
@@ -38,6 +39,7 @@ def serve() -> None:
     commands.add_parser("serve").add_argument("--config", type=Path, required=True)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger("uvicorn.access").addFilter(RedactPingTokens())
     settings = load_settings(args.config)
     uvicorn.run(
         create_app(settings),

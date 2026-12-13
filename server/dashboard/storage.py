@@ -41,6 +41,11 @@ class Store:
             "sent_fire INTEGER NOT NULL DEFAULT 0, sent_resolve INTEGER NOT NULL DEFAULT 0, "
             "fired_silent INTEGER NOT NULL DEFAULT 0)"
         )
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS heartbeats(name TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE)"
+        )
+        self._db.execute("CREATE TABLE IF NOT EXISTS pings(name TEXT NOT NULL, ts REAL NOT NULL)")
+        self._db.execute("CREATE INDEX IF NOT EXISTS pings_name_ts ON pings(name, ts)")
         columns = {row[1] for row in self._db.execute("PRAGMA table_info(alerts)")}
         if "fired_silent" not in columns:
             self._db.execute("ALTER TABLE alerts ADD COLUMN fired_silent INTEGER NOT NULL DEFAULT 0")
@@ -86,6 +91,31 @@ class Store:
                 "UPDATE alerts SET resolved_at = ?, sent_fire = ?, sent_resolve = ?, fired_silent = ? WHERE id = ?",
                 (state.resolved_at, state.sent_fire, state.sent_resolve, state.fired_silent, state.id),
             )
+
+    def heartbeat_token(self, name: str, new_token: str) -> str:
+        with self._lock, self._db:
+            self._db.execute("INSERT OR IGNORE INTO heartbeats(name, token) VALUES (?, ?)", (name, new_token))
+            return self._db.execute("SELECT token FROM heartbeats WHERE name = ?", (name,)).fetchone()[0]
+
+    def heartbeat_name_for_token(self, token: str) -> str | None:
+        with self._lock:
+            row = self._db.execute("SELECT name FROM heartbeats WHERE token = ?", (token,)).fetchone()
+        return row[0] if row else None
+
+    def ping_insert(self, name: str, ts: float) -> None:
+        with self._lock, self._db:
+            self._db.execute("INSERT INTO pings(name, ts) VALUES (?, ?)", (name, ts))
+
+    def pings_recent(self, name: str, limit: int) -> list[float]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT ts FROM pings WHERE name = ? ORDER BY ts DESC LIMIT ?", (name, limit)
+            ).fetchall()
+        return [ts for (ts,) in reversed(rows)]
+
+    def pings_prune(self, before: float) -> None:
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM pings WHERE ts < ?", (before,))
 
     def _alert_rows(self, condition: str, tail: str = "ORDER BY id") -> list[AlertState]:
         with self._lock:
