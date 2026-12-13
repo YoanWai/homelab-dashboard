@@ -1,20 +1,34 @@
 # homelab-watcher
 
-A Cloudflare Worker with one Durable Object that notices when the dashboard stops pinging and pushes a notification through ntfy. It runs off-site, so it still reports when the whole home network is down.
+A Cloudflare Worker with one Durable Object that notices when the dashboard stops pinging and emails you. It runs off-site, so it still reports when the whole home network is down.
 
-The dashboard POSTs to the ping URL every 60 s. If no ping arrives for `GRACE_SECONDS` (default 180), the Worker sends a "down" push. The next ping sends one "back up" push. Repeated pings while up send nothing. If ntfy is unreachable the push stays pending and is retried every 60 s.
+The dashboard POSTs to the ping URL every 60 s. If no ping arrives for `GRACE_SECONDS` (default 180), the Worker sends "down". The next ping sends one "back up", as long as the down notice reached at least one channel. Repeated pings while up send nothing.
+
+Channels:
+
+- Email (primary) through Cloudflare Email Routing and the `EMAIL` send binding. Needs the secrets `ALERT_EMAIL_FROM` (an address on a zone with Email Routing enabled) and `ALERT_EMAIL_TO` (a verified Email Routing destination address in the same account).
+- ntfy (optional), only when the `NTFY_TOPIC` secret is set. ntfy.sh rate-limits anonymous publishing per source IP, and Workers share Cloudflare addresses, so set `NTFY_TOKEN` (an ntfy access token, sent as a Bearer header) as well.
+
+Each channel keeps its own retry: a failed send is retried after 60 s, and an ntfy 429 waits for its `Retry-After` (at least 60 s, at most 10 min). A channel that already delivered a notice is never asked again for the same notice.
 
 ## Deploy
+
+1. In the Cloudflare dashboard, enable Email Routing on the zone you send from, and add your inbox under Email Routing, Destination addresses. Click the link in the verification email. `npx wrangler email routing addresses list` shows the verified date.
+2. Deploy and set the secrets:
 
 ```sh
 cd watcher
 npm install
 npx wrangler deploy
-npx wrangler secret put WATCH_TOKEN   # long random string, for example: openssl rand -base64 24 | tr '+/' '-_'
-npx wrangler secret put NTFY_TOPIC    # your private ntfy topic
+openssl rand -hex 32 | tr -d '\n' | npx wrangler secret put WATCH_TOKEN   # keep a copy for the ping URL
+npx wrangler secret put ALERT_EMAIL_FROM   # for example watcher@your-domain
+npx wrangler secret put ALERT_EMAIL_TO     # your verified destination address
+npx wrangler secret put WATCH_NAME         # label in the subject, for example the host name
+npx wrangler secret put NTFY_TOPIC         # optional
+npx wrangler secret put NTFY_TOKEN         # optional, needed with ntfy.sh
 ```
 
-Optional variables live in `wrangler.toml`: `NTFY_URL` (default `https://ntfy.sh`), `GRACE_SECONDS` (default `180`), `WATCH_NAME` (label in push titles, default `homelab`).
+Secrets survive later deploys, so a plain `npx wrangler deploy` keeps them. Variables in `wrangler.toml`: `NTFY_URL` (default `https://ntfy.sh`) and `GRACE_SECONDS` (default `180`). `WATCH_NAME` defaults to `homelab`.
 
 ## Ping URL
 

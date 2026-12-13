@@ -5,7 +5,9 @@ compatibility_date = "2026-12-01"
 [vars]
 NTFY_URL = "https://ntfy.sh"
 GRACE_SECONDS = "180"
-WATCH_NAME = "homelab"
+
+[[send_email]]
+name = "EMAIL"
 
 [[durable_objects.bindings]]
 name = "WATCH"

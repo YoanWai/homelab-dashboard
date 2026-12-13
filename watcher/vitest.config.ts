@@ -8,7 +8,13 @@ export default defineConfig({
       {
         plugins: [cloudflareTest({
             wrangler: { configPath: "./wrangler.toml" },
-            miniflare: { bindings: { WATCH_TOKEN: "test-token", NTFY_TOPIC: "test-topic" } },
+            miniflare: { bindings: {
+              WATCH_TOKEN: "test-token",
+              NTFY_TOPIC: "test-topic",
+              NTFY_TOKEN: "test-ntfy-token",
+              ALERT_EMAIL_FROM: "watcher@example.test",
+              ALERT_EMAIL_TO: "owner@example.test",
+            } },
           })],
         test: { name: "worker", include: ["test/worker.test.ts"] },
       },
