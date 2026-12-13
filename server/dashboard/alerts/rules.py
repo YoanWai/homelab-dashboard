@@ -1,8 +1,9 @@
 import operator
+import string
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 Severity = Literal["warning", "critical"]
 Comparison = Literal[">", ">=", "<", "<="]
@@ -23,6 +24,22 @@ class ThresholdRule(BaseModel):
     when_series: str | None = None
     when_op: Comparison | None = None
     when_value: float | None = None
+
+    @model_validator(mode="after")
+    def validate_rule(self) -> "ThresholdRule":
+        if ":" in self.key:
+            raise ValueError(f"rule key {self.key!r} must not contain ':'")
+        guard = (self.when_series, self.when_op, self.when_value)
+        if any(part is not None for part in guard) and any(part is None for part in guard):
+            raise ValueError(f"rule {self.key}: when_series, when_op and when_value must be set together")
+        for _, field_name, format_spec, conversion in string.Formatter().parse(self.message):
+            if field_name not in (None, "value") or format_spec or conversion:
+                raise ValueError(f"rule {self.key}: message may only use the plain {{value}} placeholder")
+        try:
+            self.render(0)
+        except (KeyError, IndexError, ValueError) as error:
+            raise ValueError(f"rule {self.key}: invalid message ({type(error).__name__})") from None
+        return self
 
     def render(self, value: float) -> str:
         return self.message.format(value=f"{value:.1f}")
@@ -45,6 +62,7 @@ class AlertState:
     resolved_at: float | None = None
     sent_fire: bool = False
     sent_resolve: bool = False
+    fired_silent: bool = False
     id: int | None = None
 
 

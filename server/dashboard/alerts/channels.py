@@ -1,3 +1,4 @@
+import http.client
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -15,16 +16,16 @@ class NtfyChannel:
         self._topic = topic_file.read_text().strip()
 
     def send(self, title: str, message: str, priority: int, tags: str) -> None:
-        request = urllib.request.Request(
-            f"{self._url}/{self._topic}",
-            data=message.encode(),
-            headers={"Title": title, "Priority": str(priority), "Tags": tags},
-            method="POST",
-        )
         try:
+            request = urllib.request.Request(
+                f"{self._url}/{self._topic}",
+                data=message.encode(),
+                headers={"Title": title, "Priority": str(priority), "Tags": tags},
+                method="POST",
+            )
             with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS):
                 pass
         except urllib.error.HTTPError as error:
             raise ChannelError(f"ntfy answered HTTP {error.code}") from None
-        except (urllib.error.URLError, OSError) as error:
-            raise ChannelError(f"ntfy unreachable: {type(error).__name__}") from None
+        except (ValueError, http.client.HTTPException, OSError) as error:
+            raise ChannelError(f"ntfy request failed: {type(error).__name__}") from None

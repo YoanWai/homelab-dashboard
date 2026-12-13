@@ -1,3 +1,4 @@
+import logging
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -74,3 +75,11 @@ def test_unreachable_raises_channel_error(topic_file):
     with pytest.raises(ChannelError) as error:
         NtfyChannel("http://127.0.0.1:1", topic_file).send("t", "m", 3, "warning")
     assert "secret-topic" not in str(error.value)
+
+
+@pytest.mark.parametrize("url", ["no-scheme.example", "http://", "http://[bad"])
+def test_bad_url_raises_channel_error_without_topic(url, topic_file, caplog):
+    with caplog.at_level(logging.DEBUG), pytest.raises(ChannelError) as error:
+        NtfyChannel(url, topic_file).send("t", "m", 3, "warning")
+    assert "secret-topic" not in str(error.value)
+    assert "secret-topic" not in caplog.text

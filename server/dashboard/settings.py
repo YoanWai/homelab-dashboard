@@ -1,4 +1,5 @@
 from pathlib import Path
+from urllib.parse import urlparse
 
 import yaml
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -14,6 +15,17 @@ class AlertSettings(BaseModel):
     ntfy_topic_file: Path | None = None
     rules: list[ThresholdRule] | None = None
     containers_expected_running: list[str] = []
+
+    @model_validator(mode="after")
+    def validate_url_and_rules(self) -> "AlertSettings":
+        parsed = urlparse(self.ntfy_url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError("alerts.ntfy_url must be an http(s) URL with a host")
+        keys = [rule.key for rule in self.rules or []]
+        duplicates = sorted({key for key in keys if keys.count(key) > 1})
+        if duplicates:
+            raise ValueError(f"duplicate alert rule keys: {', '.join(duplicates)}")
+        return self
 
     @model_validator(mode="after")
     def require_topic_file_when_sending(self) -> "AlertSettings":

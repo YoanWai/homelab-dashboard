@@ -1,13 +1,18 @@
+import asyncio
 import logging
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 from fastapi.testclient import TestClient
 
 from dashboard.alerts.channels import ChannelError
 from dashboard.alerts.engine import AlertEngine, container_signals
 from dashboard.alerts.rules import AlertSignal, ThresholdRule
 from dashboard.app import create_app
+from dashboard.live import Hub
+from dashboard.points import Point
+from dashboard.scheduler import run_scheduler
 from dashboard.settings import AlertSettings, Settings
 from dashboard.storage import Store
 
@@ -35,7 +40,7 @@ def store(tmp_path):
 
 def make_engine(store, channel, silent=False, rules=(DISK,), expected=()):
     alerts = AlertSettings(silent=silent, ntfy_topic_file=Path("topic"), rules=list(rules), containers_expected_running=list(expected))
-    settings = Settings(host="box", db_path=Path("unused.db"), alerts=alerts)
+    settings = Settings(host="box", db_path=Path("unused.db"), plugins=["server", "containers"], alerts=alerts)
     return AlertEngine(store, None if silent else channel, settings)
 
 
@@ -230,8 +235,6 @@ def test_alerts_endpoint_disabled(tmp_path):
 
 
 def test_latest_ignores_stale(store):
-    from dashboard.points import Point
-
     store.add([Point("a", 100.0, 1.0), Point("a", 110.0, 2.0), Point("b", 10.0, 5.0)])
     assert store.latest(["a", "b", "c"], now=150.0) == {"a": 2.0}
 
@@ -249,10 +252,6 @@ def test_missing_topic_file_fails_startup(tmp_path):
 
 
 def test_scheduler_evaluates_alerts_with_container_signals(tmp_path):
-    import asyncio
-
-    from dashboard.scheduler import run_scheduler
-
     class FakeContainers:
         name = "containers"
         every_seconds = 3600
@@ -270,8 +269,6 @@ def test_scheduler_evaluates_alerts_with_container_signals(tmp_path):
     engine = AlertEngine(store, channel, settings)
 
     async def run():
-        from dashboard.live import Hub
-
         stop = asyncio.Event()
         task = asyncio.create_task(run_scheduler([FakeContainers()], store, Hub(), 60, stop, engine))
         await asyncio.sleep(0.3)
@@ -285,3 +282,63 @@ def test_scheduler_evaluates_alerts_with_container_signals(tmp_path):
 def test_containers_rule_requires_containers_plugin(tmp_path):
     with pytest.raises(ValueError):
         Settings(host="b", db_path=tmp_path / "d.db", alerts=AlertSettings(containers_expected_running=["web"]))
+
+
+def test_bad_ntfy_url_rejected_by_settings():
+    with pytest.raises(ValidationError):
+        AlertSettings(ntfy_url="ntfy.example.org")
+
+
+def test_duplicate_rule_keys_rejected():
+    with pytest.raises(ValidationError):
+        AlertSettings(rules=[DISK, DISK])
+
+
+def test_partial_guard_rejected():
+    with pytest.raises(ValidationError):
+        ThresholdRule(key="g", series="s", op=">", value=1, severity="warning", message="m", when_series="d")
+
+
+@pytest.mark.parametrize("message", ["{nope}", "{}", "{value:.2f}", "{value!r}", "{value.real}", "{"])
+def test_bad_message_rejected(message):
+    with pytest.raises(ValidationError):
+        ThresholdRule(key="g", series="s", op=">", value=1, severity="warning", message=message)
+
+
+def test_broken_rule_is_skipped_others_and_sends_continue(store, caplog):
+    broken = ThresholdRule.model_construct(
+        key="broken", series="s", op=">", value=1, sustained=1, severity="warning", message="{nope}",
+        when_series=None, when_op=None, when_value=None,
+    )
+    channel = FakeChannel()
+    engine = make_engine(store, channel)
+    engine.rules = [broken, DISK]
+    with caplog.at_level(logging.ERROR):
+        engine.evaluate(0, {"s": 5, "disk": 90}, [])
+        engine.evaluate(30, {"s": 5, "disk": 90}, [])
+    assert [message for _, message, *_ in channel.sent] == ["Disk 90.0%"]
+    assert any("broken" in record.message for record in caplog.records)
+
+
+def test_orphaned_rule_and_container_alerts_resolve_but_external_keys_stay(store):
+    channel = FakeChannel()
+    engine = make_engine(store, channel, rules=(DISK,), expected=("web",))
+    engine.evaluate(0, {"disk": 90}, [AlertSignal("container:web:down", True, "warning", "web down"),
+                                       AlertSignal("check:vpn", True, "warning", "vpn down")])
+    engine.evaluate(30, {"disk": 90}, [])
+    assert {state.key for state in store.alerts_active()} == {"disk_high", "container:web:down", "check:vpn"}
+    reconfigured = make_engine(store, channel, rules=(), expected=())
+    reconfigured.evaluate(60, {}, [])
+    assert {state.key for state in store.alerts_active()} == {"check:vpn"}
+
+
+def test_alert_fired_silent_sends_no_resolve_after_silent_turned_off(store):
+    channel = FakeChannel()
+    quiet = make_engine(store, channel, silent=True)
+    quiet.evaluate(0, {"disk": 90}, [])
+    quiet.evaluate(30, {"disk": 90}, [])
+    loud = make_engine(store, channel)
+    loud.evaluate(60, {"disk": 10}, [])
+    loud.evaluate(90, {"disk": 10}, [])
+    assert channel.sent == []
+    assert store.alerts_pending() == []

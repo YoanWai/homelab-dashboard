@@ -54,14 +54,30 @@ class AlertEngine:
     def evaluate(self, now: float, latest: dict[str, float], external: list[AlertSignal]) -> list[AlertEvent]:
         active = {state.key: state for state in self.store.alerts_active()}
         events: list[AlertEvent] = []
+        self._resolve_orphans(now, active, events)
         for rule in self.rules:
-            breaching = evaluate_rule(rule, latest)
-            message = rule.render(latest[rule.series]) if breaching else rule.message
-            self._observe(rule.key, breaching, rule.severity, message, rule.sustained, now, active, events)
+            try:
+                breaching = evaluate_rule(rule, latest)
+                message = rule.render(latest[rule.series]) if breaching else rule.message
+                self._observe(rule.key, breaching, rule.severity, message, rule.sustained, now, active, events)
+            except Exception as error:
+                logger.error("rule %s skipped this cycle: %s", rule.key, type(error).__name__)
         for signal in external:
             self._observe(signal.key, signal.firing, signal.severity, signal.message, 1, now, active, events)
         self._send_pending()
         return events
+
+    def _resolve_orphans(self, now: float, active: dict[str, AlertState], events: list[AlertEvent]) -> None:
+        rule_keys = {rule.key for rule in self.rules}
+        container_keys = {f"container:{name}:down" for name in self.expected_running}
+        for key in list(active):
+            rule_owned = ":" not in key and key not in rule_keys
+            container_owned = key.startswith("container:") and key not in container_keys
+            if rule_owned or container_owned:
+                state = active.pop(key)
+                state.resolved_at = now
+                self.store.alert_update(state)
+                events.append(AlertEvent("resolve", state))
 
     def _observe(
         self,
@@ -101,6 +117,11 @@ class AlertEngine:
                 if not state.sent_fire:
                     self._deliver(f"{self.host}: {state.severity}", state.message, PRIORITY[state.severity], TAGS[state.severity])
                     state.sent_fire = True
+                    state.fired_silent = self.silent
+                    self.store.alert_update(state)
+                if state.resolved_at is not None and not state.sent_resolve and state.fired_silent:
+                    logger.info("alert %s fired in silent mode, resolve not sent", state.key)
+                    state.sent_resolve = True
                     self.store.alert_update(state)
                 if state.resolved_at is not None and not state.sent_resolve:
                     self._deliver(f"{self.host}: resolved", f"Resolved: {state.message}", RESOLVE_PRIORITY, RESOLVE_TAGS)

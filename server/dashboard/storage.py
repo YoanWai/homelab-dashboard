@@ -10,7 +10,7 @@ KEEP = {60: 86400, 600: 2592000, 3600: 31536000}
 ROLLUPS = ((60, 600), (600, 3600))
 STALE_BUFFER_SECONDS = 120
 LATEST_MAX_AGE_SECONDS = 120
-ALERT_COLUMNS = "id, key, severity, message, since, resolved_at, sent_fire, sent_resolve"
+ALERT_COLUMNS = "id, key, severity, message, since, resolved_at, sent_fire, sent_resolve, fired_silent"
 
 
 class Bucket:
@@ -38,8 +38,12 @@ class Store:
             "CREATE TABLE IF NOT EXISTS alerts("
             "id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, severity TEXT NOT NULL, "
             "message TEXT NOT NULL, since REAL NOT NULL, resolved_at REAL, "
-            "sent_fire INTEGER NOT NULL DEFAULT 0, sent_resolve INTEGER NOT NULL DEFAULT 0)"
+            "sent_fire INTEGER NOT NULL DEFAULT 0, sent_resolve INTEGER NOT NULL DEFAULT 0, "
+            "fired_silent INTEGER NOT NULL DEFAULT 0)"
         )
+        columns = {row[1] for row in self._db.execute("PRAGMA table_info(alerts)")}
+        if "fired_silent" not in columns:
+            self._db.execute("ALTER TABLE alerts ADD COLUMN fired_silent INTEGER NOT NULL DEFAULT 0")
         self._db.commit()
 
     def add(self, points: list[Point]) -> None:
@@ -69,26 +73,26 @@ class Store:
     def alert_insert(self, state: AlertState) -> None:
         with self._lock, self._db:
             cursor = self._db.execute(
-                "INSERT INTO alerts(key, severity, message, since, resolved_at, sent_fire, sent_resolve) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO alerts(key, severity, message, since, resolved_at, sent_fire, sent_resolve, fired_silent) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (state.key, state.severity, state.message, state.since, state.resolved_at,
-                 state.sent_fire, state.sent_resolve),
+                 state.sent_fire, state.sent_resolve, state.fired_silent),
             )
             state.id = cursor.lastrowid
 
     def alert_update(self, state: AlertState) -> None:
         with self._lock, self._db:
             self._db.execute(
-                "UPDATE alerts SET resolved_at = ?, sent_fire = ?, sent_resolve = ? WHERE id = ?",
-                (state.resolved_at, state.sent_fire, state.sent_resolve, state.id),
+                "UPDATE alerts SET resolved_at = ?, sent_fire = ?, sent_resolve = ?, fired_silent = ? WHERE id = ?",
+                (state.resolved_at, state.sent_fire, state.sent_resolve, state.fired_silent, state.id),
             )
 
     def _alert_rows(self, condition: str, tail: str = "ORDER BY id") -> list[AlertState]:
         with self._lock:
             rows = self._db.execute(f"SELECT {ALERT_COLUMNS} FROM alerts WHERE {condition} {tail}").fetchall()
         return [
-            AlertState(key, severity, message, since, resolved_at, bool(sent_fire), bool(sent_resolve), id)
-            for id, key, severity, message, since, resolved_at, sent_fire, sent_resolve in rows
+            AlertState(key, severity, message, since, resolved_at, bool(sent_fire), bool(sent_resolve), bool(fired_silent), id)
+            for id, key, severity, message, since, resolved_at, sent_fire, sent_resolve, fired_silent in rows
         ]
 
     def flush(self) -> int:
