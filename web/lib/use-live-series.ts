@@ -162,3 +162,69 @@ export function useContainers(initial: ContainersSnapshot | null) {
 
   return { snapshot, refreshError };
 }
+
+export type Polled<T> = { data: T | null; error: string | null; missing: boolean };
+
+function onWhileVisible(task: () => void, intervalMs: number) {
+  let timer = 0;
+  const start = () => {
+    window.clearInterval(timer);
+    task();
+    timer = window.setInterval(task, intervalMs);
+  };
+  const onVisibilityChange = () => {
+    if (document.visibilityState === "hidden") window.clearInterval(timer);
+    else start();
+  };
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  const frame = requestAnimationFrame(() => {
+    if (document.visibilityState === "visible") start();
+  });
+  return () => {
+    cancelAnimationFrame(frame);
+    window.clearInterval(timer);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+  };
+}
+
+export function usePolled<T>(path: string, intervalMs: number, failureMessage: string): Polled<T> {
+  const [state, setState] = useState<Polled<T>>({ data: null, error: null, missing: false });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let inFlight = false;
+    const refresh = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const response = await fetch(path, { cache: "no-store", signal: controller.signal });
+        if (response.status === 404) {
+          setState({ data: null, error: null, missing: true });
+          return;
+        }
+        if (!response.ok) throw new Error(`${path} responded ${response.status}`);
+        const data: T = await response.json();
+        setState({ data, error: null, missing: false });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        console.error(`polling ${path} failed`, error);
+        setState((current) => ({ ...current, error: failureMessage }));
+      } finally {
+        inFlight = false;
+      }
+    };
+    const stop = onWhileVisible(() => void refresh(), intervalMs);
+    return () => {
+      controller.abort();
+      stop();
+    };
+  }, [path, intervalMs, failureMessage]);
+
+  return state;
+}
+
+export function useNowSeconds(intervalMs = 1000): number | null {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => onWhileVisible(() => setNow(Date.now() / 1000), intervalMs), [intervalMs]);
+  return now;
+}

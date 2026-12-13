@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertBadge, AlertsPanel } from "@/components/alerts";
 import { ContainersSection, containerRowId } from "@/components/containers";
+import { ChecksCard, HeartbeatsCard } from "@/components/heartbeats";
 import { Orrery, type Satellite } from "@/components/orrery";
 import { Readouts } from "@/components/readouts";
 import { StripChart, type StripLine } from "@/components/strip-chart";
@@ -13,11 +15,12 @@ import {
   retainPresent,
   type ContainersSnapshot,
 } from "@/lib/containers";
+import type { AlertsSnapshot, ChecksSnapshot, Heartbeat } from "@/lib/alerts";
 import { formatBytes, formatBytesPerSecond, formatLoad, formatPercent } from "@/lib/format";
 import { useTweened } from "@/lib/motion";
 import { PALETTE } from "@/lib/palette";
 import { latestValue, SERIES, type SeriesData } from "@/lib/series";
-import { useContainers, useLiveSeries, type ConnectionState } from "@/lib/use-live-series";
+import { useContainers, useLiveSeries, usePolled, type ConnectionState } from "@/lib/use-live-series";
 
 const WINDOWS = [
   { seconds: 15 * 60, label: "15 min" },
@@ -36,6 +39,7 @@ const DISK_LINES: StripLine[] = [
   { name: SERIES.diskRead, color: PALETTE.jade },
   { name: SERIES.diskWrite, color: PALETTE.jadeSoft },
 ];
+const STATUS_POLL_MILLISECONDS = 15_000;
 const formatShortBytes = (value: number) => formatBytes(value).replace(/\.0 /, " ");
 const formatShortRate = (value: number) => formatShortBytes(value) + "/s";
 
@@ -119,6 +123,11 @@ export function Dashboard({
   initialContainers: ContainersSnapshot | null;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const alerts = usePolled<AlertsSnapshot>("/api/alerts", STATUS_POLL_MILLISECONDS, "Could not refresh alerts. Showing the last known state.");
+  const heartbeats = usePolled<Heartbeat[]>("/api/heartbeats", STATUS_POLL_MILLISECONDS, "Could not refresh heartbeats. Showing the last known state.");
+  const checks = usePolled<ChecksSnapshot>("/api/checks", STATUS_POLL_MILLISECONDS, "Could not refresh host checks. Showing the last known results.");
+  const hasHeartbeats = (heartbeats.data?.length ?? 0) > 0;
+  const hasChecks = checks.data?.configured === true;
   const { snapshot, refreshError } = useContainers(initialContainers);
   const sources = useMemo(
     () => ({
@@ -203,7 +212,10 @@ export function Dashboard({
             {uptime === undefined ? "Your home server, right now" : formatUptime(uptime)}
           </p>
         </div>
-        <LiveStatus connection={connection} lastEventAt={lastEventAt} />
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          {alerts.data && <AlertBadge snapshot={alerts.data} />}
+          <LiveStatus connection={connection} lastEventAt={lastEventAt} />
+        </div>
       </header>
 
       <section className="grid gap-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(20rem,1fr)] lg:items-center">
@@ -221,6 +233,18 @@ export function Dashboard({
           />
         </div>
       </section>
+
+      {(!alerts.missing || hasHeartbeats || hasChecks) && (
+        <div className="intro-rise grid grid-cols-[minmax(0,1fr)] gap-8 [animation-delay:550ms] lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start">
+          {!alerts.missing && <AlertsPanel snapshot={alerts.data} error={alerts.error} />}
+          {(hasHeartbeats || hasChecks) && (
+            <div className="flex flex-col gap-6">
+              {heartbeats.data && hasHeartbeats && <HeartbeatsCard heartbeats={heartbeats.data} error={heartbeats.error} />}
+              {checks.data && hasChecks && <ChecksCard snapshot={checks.data} error={checks.error} />}
+            </div>
+          )}
+        </div>
+      )}
 
       <section aria-labelledby="history-title" className="intro-rise [animation-delay:700ms]">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
