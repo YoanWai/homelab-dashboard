@@ -6,12 +6,14 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from dashboard.alerts.engine import AlertEngine
+from dashboard.alerts.rules import AlertSignal
 from dashboard.app import create_app
 from dashboard.plugins.checks_file import ChecksFilePlugin
 from dashboard.settings import AlertSettings, Settings
 from dashboard.storage import Store
 
 NOW = 10_000.0
+ACTIVE: set[str] = set()
 
 
 def write(path, checks, generated_at=NOW):
@@ -23,9 +25,14 @@ def path(tmp_path):
     return tmp_path / "checks.json"
 
 
+@pytest.fixture(autouse=True)
+def reset_active():
+    ACTIVE.clear()
+
+
 @pytest.fixture
 def plugin(path):
-    return ChecksFilePlugin(path, max_age_seconds=600)
+    return ChecksFilePlugin(path, 600, lambda: ACTIVE.copy())
 
 
 def by_key(signals):
@@ -103,13 +110,11 @@ def test_oversized_file_is_unreadable_with_one_warning(plugin, path, caplog):
 
 
 def test_key_missing_from_fresh_file_resolves_once(plugin, path):
-    write(path, [{"key": "a", "ok": False, "message": "x"}, {"key": "b", "ok": False, "message": "x"}])
-    plugin.signals(NOW)
+    ACTIVE.update({"check:a", "check:b"})
     write(path, [{"key": "b", "ok": False, "message": "x"}], generated_at=NOW + 40)
-    second = by_key(plugin.signals(NOW + 40))
-    assert second["check:a"].firing is False
-    third = by_key(plugin.signals(NOW + 80))
-    assert "check:a" not in third
+    signals = by_key(plugin.signals(NOW + 40))
+    assert signals["check:a"].firing is False
+    assert signals["check:b"].firing is True
 
 
 def test_file_is_read_at_most_every_30_seconds(plugin, path):
@@ -127,7 +132,7 @@ def test_status_for_the_page(plugin, path):
         "configured": True, "generated_at": NOW, "stale": False, "error": None,
         "checks": [{"key": "a", "ok": False, "severity": "critical", "message": "m"}],
     }
-    broken = ChecksFilePlugin(path.parent / "missing.json", 600).status(NOW)
+    broken = ChecksFilePlugin(path.parent / "missing.json", 600, set).status(NOW)
     assert broken["stale"] is True and broken["error"] == "FileNotFoundError" and broken["checks"] == []
 
 
@@ -142,7 +147,7 @@ def test_engine_stale_keeps_check_alerts_active(path, tmp_path):
     store = Store(tmp_path / "d.db")
     settings = Settings(host="h", db_path=tmp_path / "d.db", alerts=AlertSettings(silent=True, rules=[]))
     engine = AlertEngine(store, None, settings)
-    plugin = ChecksFilePlugin(path, 600)
+    plugin = ChecksFilePlugin(path, 600, lambda: {s.key for s in store.alerts_active()})
     write(path, [{"key": "backup", "ok": False, "message": "no backup"}])
     engine.evaluate(NOW, {}, plugin.signals(NOW))
     assert [s.key for s in store.alerts_active()] == ["check:backup"]
@@ -167,3 +172,63 @@ def test_api_checks_unconfigured(tmp_path):
         assert client.get("/api/checks").json() == {
             "configured": False, "generated_at": None, "stale": False, "error": None, "checks": [],
         }
+
+
+def test_restart_resolves_key_that_vanished_while_down(path, tmp_path):
+    store = Store(tmp_path / "d.db")
+    settings = Settings(host="h", db_path=tmp_path / "d.db", alerts=AlertSettings(silent=True, rules=[]))
+    first = ChecksFilePlugin(path, 600, lambda: {s.key for s in store.alerts_active()})
+    engine = AlertEngine(store, None, settings)
+    write(path, [{"key": "a", "ok": False, "message": "x"}])
+    engine.evaluate(NOW, {}, first.signals(NOW))
+    assert [s.key for s in store.alerts_active()] == ["check:a"]
+    restarted = ChecksFilePlugin(path, 600, lambda: {s.key for s in store.alerts_active()})
+    write(path, [{"key": "b", "ok": True, "message": "x"}], generated_at=NOW + 100)
+    AlertEngine(store, None, settings).evaluate(NOW + 100, {}, restarted.signals(NOW + 100))
+    assert store.alerts_active() == []
+
+
+def test_entry_that_becomes_invalid_keeps_its_state(plugin, path):
+    ACTIVE.add("check:a")
+    write(path, [{"key": "a", "ok": False, "severity": "fatal", "message": "x"}])
+    assert "check:a" not in by_key(plugin.signals(NOW))
+
+
+@pytest.mark.parametrize("generated_at", ["NaN", "Infinity", "1e999", str(10**400), str(NOW + 301)])
+def test_non_finite_or_future_generated_at_is_invalid(plugin, path, generated_at):
+    path.write_text('{"generated_at": %s, "checks": []}' % generated_at)
+    (signal,) = plugin.signals(NOW)
+    assert signal.key == "checks:stale" and signal.firing
+
+
+def test_slightly_future_generated_at_is_accepted(plugin, path):
+    write(path, [], generated_at=NOW + 299)
+    assert by_key(plugin.signals(NOW))["checks:stale"].firing is False
+
+
+def test_deeply_nested_json_is_stale_not_a_crash(plugin, path):
+    path.write_text("[" * 100_000)
+    (signal,) = plugin.signals(NOW)
+    assert signal.key == "checks:stale" and signal.firing
+
+
+def test_directory_is_not_a_regular_file(tmp_path):
+    (signal,) = ChecksFilePlugin(tmp_path, 600, set).signals(NOW)
+    assert signal.key == "checks:stale" and ("IsADirectoryError" in signal.message or "NotRegularFile" in signal.message)
+
+
+def test_messages_are_sanitized(plugin, path):
+    write(path, [
+        {"key": "a", "ok": False, "message": "line1\nline2\x07  \t end"},
+        {"key": "b", "ok": False, "message": "x" * 1_000_000},
+    ])
+    signals = by_key(plugin.signals(NOW))
+    assert signals["check:a"].message == "line1 line2 end"
+    assert len(signals["check:b"].message) == 200 and signals["check:b"].message.endswith("...")
+
+
+def test_engine_ignores_resolve_signal_for_unknown_key(tmp_path):
+    store = Store(tmp_path / "d.db")
+    settings = Settings(host="h", db_path=tmp_path / "d.db", alerts=AlertSettings(silent=True, rules=[]))
+    events = AlertEngine(store, None, settings).evaluate(NOW, {}, [AlertSignal("checks:stale", False, "warning", "ok")])
+    assert events == [] and store.alerts_recent(10) == []

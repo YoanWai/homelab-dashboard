@@ -58,7 +58,13 @@ def create_app(
     if settings.heartbeats and engine is None:
         logger.warning("heartbeats are configured but alerts are not, so heartbeats will never alert")
     checks = (
-        None if settings.checks_file is None else ChecksFilePlugin(settings.checks_file, settings.checks_max_age_seconds)
+        None
+        if settings.checks_file is None
+        else ChecksFilePlugin(
+            settings.checks_file,
+            settings.checks_max_age_seconds,
+            lambda: {state.key for state in store.alerts_active()},
+        )
     )
 
     @asynccontextmanager

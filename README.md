@@ -57,13 +57,13 @@ Unknown keys are rejected.
 
 ### Checks file
 
-A host script rewrites `checks_file` regularly (under 1 MB):
+A host script rewrites `checks_file` regularly (under 1 MB). Writers must write atomically: write a temp file in the same directory, then rename it over `checks_file`. The path must be a regular file.
 
 ```json
 {"generated_at": 1760000000, "checks": [{"key": "backup-stale", "ok": false, "severity": "warning", "message": "last backup 3 days ago"}]}
 ```
 
-`generated_at` is unix seconds. Keys match `[A-Za-z0-9_.:-]{1,128}`, severity is `warning` (default) or `critical`. A failing check raises the alert `check:<key>`. A missing, unreadable or stale file raises one `checks:stale` alert and leaves the other check alerts as they were. Invalid entries are skipped with one log warning each.
+`generated_at` is unix seconds. Keys match `[A-Za-z0-9_.:-]{1,128}`, severity is `warning` (default) or `critical`. A failing check raises the alert `check:<key>`. A missing, unreadable or stale file raises one `checks:stale` alert and leaves the other check alerts as they were. Invalid entries are skipped with one log warning each. A failing check whose entry becomes invalid keeps its previous alert state, and a check that disappears from a fresh file resolves, also after a dashboard restart. `generated_at` must be finite and at most 300 s in the future. Messages are cleaned of control characters and cut to 200 characters.
 
 ## Development
 
