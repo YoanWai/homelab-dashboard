@@ -78,16 +78,9 @@ def test_failure_exposes_error_type_only(tmp_path, receiver):
 
 
 def test_unreadable_url_file_is_reported_not_raised(tmp_path):
-    class RaisingPinger(WatchPinger):
-        attempts = 0
-
-        def ping(self, now):
-            RaisingPinger.attempts += 1
-            raise RuntimeError("boom")
-
-    pinger = RaisingPinger(tmp_path / "missing")
+    pinger = WatchPinger(tmp_path / "missing")
     pinger.ping(100.0)
-    assert RaisingPinger.attempts >= 1
+    assert pinger.status()["last_error"] == "FileNotFoundError"
 
 
 def test_unconfigured_status():
