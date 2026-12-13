@@ -86,7 +86,7 @@ alerts:
   containers_expected_running: [my-app]
 ```
 
-Each alert has a stable key, a severity (`warning` or `critical`) and a message. It pushes once when it fires and once when it resolves, and the state survives restarts. `silent: true` (the default) logs `silent mode, would send ...` and pushes nothing, so a new install can run next to an older alerting setup. An alert that fired in silent mode sends no resolve later. `ntfy_topic_file` is required when `silent` is false. If ntfy is unreachable the push stays pending and is retried on the next cycle.
+Each alert has a stable key, a severity (`warning` or `critical`) and a message. It pushes once when it fires and once when it resolves, and the state survives restarts. `silent: true` (the default) logs `silent mode, would send ...` and pushes nothing, so a new install can run next to an older alerting setup. An alert that fired in silent mode sends no resolve later. `ntfy_topic_file` is required when `silent` is false. Optional `ntfy_token_file` points at a file holding an ntfy access token, sent as a Bearer header. If ntfy is unreachable the push stays pending and is retried on the next cycle.
 
 Default threshold rules (evaluated every 30 s): root disk over 85%, memory available under 10% for 2 samples, swap over 50% for 2 samples, memory pressure `some avg10` over 5 for 2 samples, battery under 15% for 2 samples and under 3% (critical). `rules` replaces the whole default list:
 
@@ -107,13 +107,11 @@ heartbeats:
     severity: warning
 ```
 
-Each heartbeat gets a secret ping path, generated on the server. `GET /api/heartbeats/<name>/url` returns it, and the page shows it masked with a copy button. A job pings it with `curl -fsS -m 10 http://127.0.0.1:7110/ping/<token>` (GET, POST or HEAD). States: `new` (never pinged), `up`, `late` (past the period, within the grace) and `down` (past period plus grace). `down` fires an alert and the next ping resolves it.
+Each heartbeat gets a secret ping path, generated on the server. `GET /api/heartbeats/<name>/url` returns it, and the page shows it masked with a copy button. That endpoint hands the full ping token to anyone who can reach the API, so keep the dashboard on a private network or behind an authenticating proxy. A job pings it with `curl -fsS -m 10 http://127.0.0.1:7110/ping/<token>` (GET, POST or HEAD). States: `new` (never pinged), `up`, `late` (past the period, within the grace) and `down` (past period plus grace). `down` fires an alert and the next ping resolves it.
 
 ### Off-site watcher
 
-The dashboard cannot report its own outage, or the outage of the network it runs on. `watcher/` is a Cloudflare Worker that does: the dashboard POSTs to it every `watch_ping_seconds`, and when no ping arrives for 180 s the Worker pushes "down" to the same ntfy topic, then "back up" when pings return. Deploy it and get the ping URL as described in [watcher/README.md](watcher/README.md), write the URL into the watch URL file, and set `watch_ping_url_file`. `/api/alerts` shows the last successful ping and the last error under `watch`.
-
-Known limitation: ntfy.sh limits anonymous publishing per source IP, and Workers send from shared Cloudflare addresses. In our live test on 2026-12-13 every push from the Worker to ntfy.sh got HTTP 429, so the down push never arrived. The Worker retries every 60 s while the outage lasts. If pings return before a retry succeeds, the pending down push is dropped and no back up push is sent.
+The dashboard cannot report its own outage, or the outage of the network it runs on. `watcher/` is a Cloudflare Worker that does: the dashboard POSTs to it every `watch_ping_seconds`, and when no ping arrives for 180 s the Worker emails "down", then "back up" when pings return. Email goes out through Cloudflare Email Routing. ntfy is an optional second channel. Deploy it and get the ping URL as described in [watcher/README.md](watcher/README.md), write the URL into the watch URL file, and set `watch_ping_url_file`. `/api/alerts` shows the last successful ping and the last error under `watch`.
 
 ### Checks file
 
@@ -138,13 +136,13 @@ Local dev: run `uv run python -m dashboard serve --config dashboard.yaml` (API o
 
 Measured on a home server (Ubuntu, amd64 laptop, 16 cores, 15.6 GB RAM, Docker). Details in [docs/budget-m3.md](docs/budget-m3.md).
 
-Latest runs (milestone 3, alerts live, idle, two runs of 5 minutes):
+Latest runs (milestone 3, alerts live, idle, 5 minutes each):
 
 | Metric | Target | Measured |
 |---|---|---|
-| Python memory (launcher + API) | under 100 MB | 82.4 and 84.6 MB |
-| Next.js memory | under 200 MB | 78.6 and 78.8 MB |
-| Container CPU (average) | under 1% of one core | 1.11% and 1.06% (missed, see the budget doc) |
+| Python memory (launcher + API) | under 100 MB | 82.4, 84.6 and 87.9 MB |
+| Next.js memory | under 200 MB | 78.6, 78.8 and 80.7 MB |
+| Container CPU (average) | under 1% of one core | 0.55% (0.81% by cgroup integral, see the budget doc) |
 | SQLite after one year | under 1 GB | about 82 MB (estimated in [docs/budget-m2.md](docs/budget-m2.md), may be 1.5 to 2 times that) |
 
 Earlier runs are kept in [docs/budget-m1.md](docs/budget-m1.md) and [docs/budget-m2.md](docs/budget-m2.md).

@@ -33,7 +33,7 @@ One self-hosted dashboard for a home server. It shows host metrics with history,
 - Containers with `network_mode` `host`, `container:...` or `service:...` get no network series: the counters in their network namespace belong to the host or to another container.
 - Alerts (milestone 3): an engine evaluates threshold rules, expected containers, heartbeats and the host checks file every 30 s, keeps alert state in SQLite and pushes fire and resolve once each through ntfy. The ntfy topic lives in a read-only mounted file, never in config or the API.
 - Host-only checks (VPN, SMART, backups, failed units and so on) need root on the host. A host script writes them to a JSON checks file that the dashboard mounts read-only, so the container stays non-root.
-- The off-site watcher is a Cloudflare Worker with one Durable Object per watched install, keyed by token. It is free, always on and outside the home network. The dashboard pings it every 60 s, and its alarm pushes "down" after 180 s without a ping.
+- The off-site watcher is a Cloudflare Worker with a single Durable Object, so one deployment watches one install. The ping token is a Worker secret, compared in constant time. It is free, always on and outside the home network. The dashboard pings it every 60 s, and its alarm reports "down" after 180 s without a ping, then "back up" on the next ping if the down notice reached any channel. Email through Cloudflare Email Routing is the primary channel. ntfy is optional (with an access token, since ntfy.sh rate-limits anonymous publishing from shared Worker addresses). Each channel is retried on its own, so a failing one never blocks or repeats the other.
 - Per-container metrics need cgroup v2 with the systemd cgroup driver (scope directories `system.slice/docker-<id>.scope`). A running container without that directory gets one warning per container id.
 
 ## Performance budget
@@ -64,7 +64,7 @@ Measured results are in [budget-m1.md](budget-m1.md), [budget-m2.md](budget-m2.m
 
 1. Skeleton and budget. Done.
 2. Containers. Done.
-3. Heartbeats, alerts and an off-site watcher (Cloudflare Worker). Done, except watcher pushes: ntfy.sh answers the Worker with HTTP 429 (see the README).
+3. Heartbeats, alerts and an off-site watcher (Cloudflare Worker that emails on outages). Done.
 4. Service and backup cards.
 5. CI runner view.
 6. Docs, plugin guide and built-in login.
