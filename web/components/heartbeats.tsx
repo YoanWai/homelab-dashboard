@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   formatAge,
   intervalBars,
@@ -24,6 +24,7 @@ async function copyText(text: string) {
     return;
   }
   // The Clipboard API exists only on secure origins, and a home dashboard is often plain HTTP on the LAN.
+  const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const area = document.createElement("textarea");
   area.value = text;
   area.setAttribute("readonly", "");
@@ -33,12 +34,18 @@ async function copyText(text: string) {
   area.select();
   const copied = document.execCommand("copy");
   area.remove();
+  previousFocus?.focus();
   if (!copied) throw new Error("copy command was refused");
 }
 
 function CopyPingUrl({ name }: { name: string }) {
   const [status, setStatus] = useState<keyof typeof COPY_LABEL>("idle");
+  const [copying, setCopying] = useState(false);
+  const resetTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(resetTimer.current), []);
   const copy = async () => {
+    setCopying(true);
+    window.clearTimeout(resetTimer.current);
     try {
       const response = await fetch(`/api/heartbeats/${encodeURIComponent(name)}/url`, { cache: "no-store" });
       if (!response.ok) throw new Error(`ping url responded ${response.status}`);
@@ -48,13 +55,16 @@ function CopyPingUrl({ name }: { name: string }) {
     } catch (error) {
       console.error("copying the ping url failed", error);
       setStatus("failed");
+    } finally {
+      setCopying(false);
     }
-    window.setTimeout(() => setStatus("idle"), 2500);
+    resetTimer.current = window.setTimeout(() => setStatus("idle"), 2500);
   };
   return (
     <button
       type="button"
       onClick={copy}
+      disabled={copying}
       className="copy-button"
       data-status={status}
       aria-label={status === "idle" ? `Copy ping URL for ${name}` : COPY_LABEL[status]}

@@ -47,7 +47,7 @@ test("finds keys that were not active before", () => {
 
 test("ping url uses the page origin and the masked form hides the token", () => {
   expect(pingUrl("https://dash.example", "/ping/secret-token")).toBe("https://dash.example/ping/secret-token");
-  expect(MASKED_PING_PATH).not.toMatch(/[A-Za-z0-9_-]{4,}$/);
+  expect(MASKED_PING_PATH).toBe("/ping/••••••••");
 });
 
 test("interval bars scale against the late limit and keep their tone", () => {

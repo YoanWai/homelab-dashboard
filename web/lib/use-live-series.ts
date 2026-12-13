@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { groupRows, mergeSeries, newestTimestamp, type StreamRow } from "@/lib/points";
 import {
   pruneContainerSeries,
@@ -121,7 +121,6 @@ export function useContainers(initial: ContainersSnapshot | null) {
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    let timer = 0;
     let inFlight = false;
     const refresh = async () => {
       if (inFlight) return;
@@ -139,24 +138,10 @@ export function useContainers(initial: ContainersSnapshot | null) {
         inFlight = false;
       }
     };
-    const start = () => {
-      window.clearInterval(timer);
-      timer = window.setInterval(refresh, CONTAINERS_POLL_MILLISECONDS);
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "hidden") {
-        window.clearInterval(timer);
-        return;
-      }
-      void refresh();
-      start();
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    if (document.visibilityState === "visible") start();
+    const stop = onWhileVisible(() => void refresh(), CONTAINERS_POLL_MILLISECONDS);
     return () => {
       controller.abort();
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
+      stop();
     };
   }, [enabled]);
 
@@ -223,8 +208,27 @@ export function usePolled<T>(path: string, intervalMs: number, failureMessage: s
   return state;
 }
 
-export function useNowSeconds(intervalMs = 1000): number | null {
-  const [now, setNow] = useState<number | null>(null);
-  useEffect(() => onWhileVisible(() => setNow(Date.now() / 1000), intervalMs), [intervalMs]);
-  return now;
+const nowListeners = new Set<() => void>();
+let nowSeconds: number | null = null;
+let stopNowTicker: (() => void) | null = null;
+
+function subscribeNow(listener: () => void) {
+  nowListeners.add(listener);
+  if (nowListeners.size === 1) {
+    stopNowTicker = onWhileVisible(() => {
+      nowSeconds = Date.now() / 1000;
+      nowListeners.forEach((notify) => notify());
+    }, 1000);
+  }
+  return () => {
+    nowListeners.delete(listener);
+    if (nowListeners.size === 0) {
+      stopNowTicker?.();
+      stopNowTicker = null;
+    }
+  };
+}
+
+export function useNowSeconds(): number | null {
+  return useSyncExternalStore(subscribeNow, () => nowSeconds, () => null);
 }
