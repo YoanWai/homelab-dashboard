@@ -51,6 +51,7 @@ describe("watcher worker", () => {
     const realNow = Date.now();
     vi.spyOn(Date, "now").mockReturnValue(realNow + 200_000);
     await runInDurableObject(stub, (instance) => instance.alarm());
+    expect(await runInDurableObject(stub, (_, state) => state.storage.getAlarm())).not.toBeNull();
     await runInDurableObject(stub, (instance) => instance.alarm());
     expect(calls.length).toBe(2);
     await runInDurableObject(stub, (instance) => instance.alarm());

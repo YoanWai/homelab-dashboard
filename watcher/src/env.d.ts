@@ -11,7 +11,3 @@ declare namespace Cloudflare {
     WATCH_NAME?: string;
   }
 }
-
-interface SubtleCrypto {
-  timingSafeEqual(a: ArrayBuffer, b: ArrayBuffer): boolean;
-}

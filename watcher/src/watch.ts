@@ -12,6 +12,8 @@ export interface Decision {
   alarmAtMs?: number;
 }
 
+export const RETRY_MS = 60_000;
+
 export const INITIAL_STATE: WatchState = { status: "new", lastPingMs: null, pendingPush: null };
 
 export function decide(
@@ -24,12 +26,14 @@ export function decide(
 
   if (event === "ping") {
     const cameBack = state.status === "down" && state.pendingPush === null;
+    const upStillPending = state.pendingPush === "up";
     const newState: WatchState = {
       status: "up",
       lastPingMs: nowMs,
-      pendingPush: cameBack ? "up" : null,
+      pendingPush: cameBack || upStillPending ? "up" : null,
     };
-    return { newState, push: cameBack ? "up" : undefined, alarmAtMs: nowMs + graceMs };
+    const alarmAtMs = nowMs + (upStillPending ? Math.min(graceMs, RETRY_MS) : graceMs);
+    return { newState, push: cameBack ? "up" : undefined, alarmAtMs };
   }
 
   const deadlineMs = (state.lastPingMs ?? nowMs) + graceMs;
@@ -49,6 +53,6 @@ export function decide(
   return { newState: { ...state, status: "down", pendingPush: "down" }, push: "down" };
 }
 
-export function delivered(state: WatchState): WatchState {
-  return { ...state, pendingPush: null };
+export function delivered(state: WatchState, sent: Push): WatchState {
+  return state.pendingPush === sent ? { ...state, pendingPush: null } : state;
 }

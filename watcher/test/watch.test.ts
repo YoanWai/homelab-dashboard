@@ -18,7 +18,7 @@ describe("decide ping", () => {
     const decision = decide(down, "ping", NOW + 500_000, GRACE);
     expect(decision.push).toBe("up");
     expect(decision.newState.status).toBe("up");
-    const afterDelivery = delivered(decision.newState);
+    const afterDelivery = delivered(decision.newState, "up");
     const repeat = decide(afterDelivery, "ping", NOW + 560_000, GRACE);
     expect(repeat.push).toBeUndefined();
   });
@@ -32,11 +32,15 @@ describe("decide ping", () => {
     }
   });
 
-  it("a ping while the up push is still pending does not queue a second up", () => {
+  it("a pending up survives later pings and is sent once by the alarm", () => {
     const pending: WatchState = { status: "up", lastPingMs: NOW, pendingPush: "up" };
     const decision = decide(pending, "ping", NOW + 60_000, GRACE);
     expect(decision.push).toBeUndefined();
-    expect(decision.newState.pendingPush).toBeNull();
+    expect(decision.newState.pendingPush).toBe("up");
+    expect(decision.alarmAtMs).toBe(NOW + 120_000);
+    const retry = decide(decision.newState, "alarm", NOW + 120_000, GRACE);
+    expect(retry.push).toBe("up");
+    expect(delivered(retry.newState, "up").pendingPush).toBeNull();
   });
 
   it("a ping before an undelivered down push cancels it without an up", () => {
@@ -78,5 +82,13 @@ describe("decide alarm", () => {
     const decision = decide(INITIAL_STATE, "alarm", NOW, GRACE);
     expect(decision.push).toBeUndefined();
     expect(decision.newState).toEqual(INITIAL_STATE);
+  });
+});
+
+describe("delivered", () => {
+  it("clears only the push that was sent", () => {
+    const state: WatchState = { status: "up", lastPingMs: NOW, pendingPush: "up" };
+    expect(delivered(state, "down")).toEqual(state);
+    expect(delivered(state, "up").pendingPush).toBeNull();
   });
 });

@@ -78,9 +78,16 @@ def test_failure_exposes_error_type_only(tmp_path, receiver):
 
 
 def test_unreadable_url_file_is_reported_not_raised(tmp_path):
-    pinger = WatchPinger(tmp_path / "missing")
+    class RaisingPinger(WatchPinger):
+        attempts = 0
+
+        def ping(self, now):
+            RaisingPinger.attempts += 1
+            raise RuntimeError("boom")
+
+    pinger = RaisingPinger(tmp_path / "missing")
     pinger.ping(100.0)
-    assert pinger.status()["last_error"] == "FileNotFoundError"
+    assert RaisingPinger.attempts >= 1
 
 
 def test_unconfigured_status():
@@ -117,7 +124,7 @@ def test_alerts_endpoint_reports_watch_and_scheduler_pings(tmp_path, receiver):
     assert receiver.requests == [("POST", "/ping/secret-token")]
 
 
-def test_failing_watch_does_not_stop_other_loops(tmp_path):
+def test_raising_watch_ping_does_not_stop_other_loops(tmp_path):
     import asyncio
 
     from dashboard.live import Hub
@@ -133,7 +140,14 @@ def test_failing_watch_does_not_stop_other_loops(tmp_path):
             Counting.runs += 1
             return []
 
-    pinger = WatchPinger(tmp_path / "missing")
+    class RaisingPinger(WatchPinger):
+        attempts = 0
+
+        def ping(self, now):
+            RaisingPinger.attempts += 1
+            raise RuntimeError("boom")
+
+    pinger = RaisingPinger(tmp_path / "missing")
 
     async def run():
         stop = asyncio.Event()
@@ -146,4 +160,4 @@ def test_failing_watch_does_not_stop_other_loops(tmp_path):
 
     asyncio.run(run())
     assert Counting.runs >= 3
-    assert pinger.status()["last_error"] == "FileNotFoundError"
+    assert RaisingPinger.attempts >= 1

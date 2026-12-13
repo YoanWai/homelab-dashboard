@@ -11,5 +11,4 @@ dashboard.yaml
 .superpowers/
 web/AGENTS.md
 
-watcher/node_modules/
 watcher/.wrangler/

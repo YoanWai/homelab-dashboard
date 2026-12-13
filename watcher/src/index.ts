@@ -1,10 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
-import { INITIAL_STATE, Push, WatchState, decide, delivered } from "./watch";
+import { INITIAL_STATE, Push, RETRY_MS, WatchState, decide, delivered } from "./watch";
 
 type Env = Cloudflare.Env;
 
 const STATE_KEY = "state";
-const PUSH_RETRY_MS = 60_000;
+const PUSH_TIMEOUT_MS = 5000;
 const DEFAULT_GRACE_SECONDS = 180;
 
 const NOT_FOUND = () => new Response("Not found", { status: 404 });
@@ -33,10 +33,14 @@ export class Watch extends DurableObject<Env> {
   }
 
   private async sendPush(kind: Push): Promise<void> {
+    if (!this.env.NTFY_TOPIC) {
+      throw new Error("NTFY_TOPIC secret is not set");
+    }
     const name = this.env.WATCH_NAME || "homelab";
     const down = kind === "down";
     const response = await fetch(`${this.env.NTFY_URL || "https://ntfy.sh"}/${this.env.NTFY_TOPIC}`, {
       method: "POST",
+      signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
       headers: {
         Title: down ? `${name} is down` : `${name} is back up`,
         Priority: down ? "5" : "3",
@@ -60,10 +64,10 @@ export class Watch extends DurableObject<Env> {
     }
     try {
       await this.sendPush(decision.push);
-      this.saveState(delivered(this.loadState()));
+      this.saveState(delivered(this.loadState(), decision.push));
     } catch (error) {
       console.error(`push ${decision.push} failed, retrying in 60s:`, String(error));
-      await this.ctx.storage.setAlarm(Date.now() + PUSH_RETRY_MS);
+      await this.ctx.storage.setAlarm(Date.now() + RETRY_MS);
     }
   }
 
@@ -87,6 +91,10 @@ export class Watch extends DurableObject<Env> {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    if (!env.WATCH_TOKEN) {
+      console.error("WATCH_TOKEN secret is not set");
+      return NOT_FOUND();
+    }
     const [, route, token, ...rest] = new URL(request.url).pathname.split("/");
     const isPing = request.method === "POST" && route === "ping";
     const isStatus = request.method === "GET" && route === "status";
