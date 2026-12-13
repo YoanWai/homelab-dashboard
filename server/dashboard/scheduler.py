@@ -7,6 +7,7 @@ from dashboard.alerts.engine import AlertEngine, container_signals
 from dashboard.heartbeats import HeartbeatRegistry
 from dashboard.live import Hub
 from dashboard.plugins.base import Plugin
+from dashboard.plugins.checks_file import ChecksFilePlugin
 from dashboard.storage import Store
 
 DOWNSAMPLE_SECONDS = 600
@@ -41,6 +42,7 @@ async def run_scheduler(
     stop: asyncio.Event,
     engine: AlertEngine | None = None,
     heartbeats: HeartbeatRegistry | None = None,
+    checks: ChecksFilePlugin | None = None,
 ) -> None:
     def collector(plugin: Plugin) -> Callable[[], Awaitable[None]]:
         async def collect_once() -> None:
@@ -64,6 +66,8 @@ async def run_scheduler(
             external = container_signals(getattr(containers, "snapshot")(), engine.expected_running)
         if heartbeats is not None:
             external = [*external, *heartbeats.signals(now)]
+        if checks is not None:
+            external = [*external, *checks.signals(now)]
         engine.evaluate(now, store.latest(engine.series_names, now), external)
 
     async def alerts() -> None:

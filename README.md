@@ -50,8 +50,20 @@ The disk probe directory must live on the filesystem you want to measure (usuall
 | `flush_seconds` | `10` | How often samples are written |
 | `python_port` | `8001` | Internal API port |
 | `plugins` | `["server"]` | Enabled plugins (`server`, `containers`) |
+| `checks_file` | unset | JSON file written by a host script, turns on the checks feature |
+| `checks_max_age_seconds` | `600` | Age after which the checks file counts as stale |
 
 Unknown keys are rejected.
+
+### Checks file
+
+A host script rewrites `checks_file` regularly (under 1 MB):
+
+```json
+{"generated_at": 1760000000, "checks": [{"key": "backup-stale", "ok": false, "severity": "warning", "message": "last backup 3 days ago"}]}
+```
+
+`generated_at` is unix seconds. Keys match `[A-Za-z0-9_.:-]{1,128}`, severity is `warning` (default) or `critical`. A failing check raises the alert `check:<key>`. A missing, unreadable or stale file raises one `checks:stale` alert and leaves the other check alerts as they were. Invalid entries are skipped with one log warning each.
 
 ## Development
 

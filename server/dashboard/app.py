@@ -15,6 +15,7 @@ from dashboard.heartbeats import HeartbeatRegistry
 from dashboard.live import Hub
 from dashboard.plugins import build_plugins
 from dashboard.plugins.base import CardSpec, Plugin
+from dashboard.plugins.checks_file import ChecksFilePlugin
 from dashboard.scheduler import run_scheduler
 from dashboard.settings import Settings
 from dashboard.storage import Store
@@ -51,12 +52,15 @@ def create_app(
     hub = Hub() if hub is None else hub
     engine = build_engine(settings, store) if engine is None else engine
     heartbeats = HeartbeatRegistry(store, settings.heartbeats)
+    checks = (
+        None if settings.checks_file is None else ChecksFilePlugin(settings.checks_file, settings.checks_max_age_seconds)
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         stop = asyncio.Event()
         scheduler = asyncio.create_task(
-            run_scheduler(plugins, store, hub, settings.flush_seconds, stop, engine, heartbeats)
+            run_scheduler(plugins, store, hub, settings.flush_seconds, stop, engine, heartbeats, checks)
         )
         yield
         stop.set()
@@ -120,6 +124,12 @@ def create_app(
             "active": [alert_json(state) for state in store.alerts_active()],
             "recent": [alert_json(state) for state in store.alerts_recent(RECENT_ALERTS)],
         }
+
+    @app.get("/api/checks")
+    def checks_status() -> dict:
+        if checks is None:
+            return {"configured": False, "generated_at": None, "stale": False, "error": None, "checks": []}
+        return checks.status(time.time())
 
     @app.get("/api/heartbeats")
     def heartbeat_list() -> list[dict]:

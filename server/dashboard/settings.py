@@ -68,6 +68,8 @@ class Settings(BaseModel):
     plugins: list[str] = ["server"]
     alerts: AlertSettings | None = None
     heartbeats: list[HeartbeatSpec] = []
+    checks_file: Path | None = None
+    checks_max_age_seconds: int = Field(default=600, gt=0)
 
     @model_validator(mode="after")
     def reject_duplicate_heartbeats(self) -> "Settings":

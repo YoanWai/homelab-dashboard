@@ -16,3 +16,6 @@ heartbeats: []
 #     period_seconds: 86400
 #     grace_seconds: 3600
 #     severity: warning
+
+# checks_file: /checks/checks.json
+# checks_max_age_seconds: 600
