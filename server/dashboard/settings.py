@@ -32,6 +32,7 @@ class AlertSettings(BaseModel):
     silent: bool = True
     ntfy_url: str = "https://ntfy.sh"
     ntfy_topic_file: Path | None = None
+    ntfy_token_file: Path | None = None
     rules: list[ThresholdRule] | None = None
     containers_expected_running: list[str] = []
 

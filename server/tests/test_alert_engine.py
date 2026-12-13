@@ -38,9 +38,11 @@ def store(tmp_path):
     return Store(tmp_path / "d.db")
 
 
-def make_engine(store, channel, silent=False, rules=(DISK,), expected=()):
+def make_engine(store, channel, silent=False, rules=(DISK,), expected=(), checks_file=Path("checks.json")):
     alerts = AlertSettings(silent=silent, ntfy_topic_file=Path("topic"), rules=list(rules), containers_expected_running=list(expected))
-    settings = Settings(host="box", db_path=Path("unused.db"), plugins=["server", "containers"], alerts=alerts)
+    settings = Settings(
+        host="box", db_path=Path("unused.db"), plugins=["server", "containers"], alerts=alerts, checks_file=checks_file
+    )
     return AlertEngine(store, None if silent else channel, settings)
 
 
@@ -322,7 +324,8 @@ def test_broken_rule_is_skipped_others_and_sends_continue(store, caplog):
         engine.evaluate(0, {"s": 5, "disk": 90}, [])
         engine.evaluate(30, {"s": 5, "disk": 90}, [])
     assert [message for _, message, *_ in channel.sent] == ["Disk 90.0%"]
-    assert any("broken" in record.message for record in caplog.records)
+    broken_records = [record for record in caplog.records if "broken" in record.getMessage()]
+    assert broken_records and all(record.exc_info is not None for record in broken_records)
 
 
 def test_orphaned_rule_and_container_alerts_resolve_but_external_keys_stay(store):
@@ -335,6 +338,18 @@ def test_orphaned_rule_and_container_alerts_resolve_but_external_keys_stay(store
     reconfigured = make_engine(store, channel, rules=(), expected=())
     reconfigured.evaluate(60, {}, [])
     assert {state.key for state in store.alerts_active()} == {"check:vpn"}
+
+
+def test_check_alerts_resolve_when_checks_file_is_removed_from_config(store):
+    channel = FakeChannel()
+    engine = make_engine(store, channel, rules=())
+    engine.evaluate(0, {}, [AlertSignal("check:vpn", True, "critical", "vpn down"),
+                            AlertSignal("checks:stale", True, "warning", "stale")])
+    assert {state.key for state in store.alerts_active()} == {"check:vpn", "checks:stale"}
+    without_checks = make_engine(store, channel, rules=(), checks_file=None)
+    without_checks.evaluate(30, {}, [])
+    assert store.alerts_active() == []
+    assert [title for title, *_ in channel.sent].count("box: resolved") == 2
 
 
 def test_alert_fired_silent_sends_no_resolve_after_silent_turned_off(store):

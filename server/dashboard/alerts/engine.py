@@ -44,6 +44,7 @@ class AlertEngine:
         self.silent = settings.alerts.silent
         self.expected_running = settings.alerts.containers_expected_running
         self.expected_heartbeats = {spec.name for spec in settings.heartbeats}
+        self.checks_configured = settings.checks_file is not None
         self.rules = DEFAULT_RULES if settings.alerts.rules is None else settings.alerts.rules
         self.series_names = sorted(
             {rule.series for rule in self.rules} | {rule.when_series for rule in self.rules if rule.when_series}
@@ -61,8 +62,8 @@ class AlertEngine:
                 breaching = evaluate_rule(rule, latest)
                 message = rule.render(latest[rule.series]) if breaching else rule.message
                 self._observe(rule.key, breaching, rule.severity, message, rule.sustained, now, active, events)
-            except Exception as error:
-                logger.error("rule %s skipped this cycle: %s", rule.key, type(error).__name__)
+            except Exception:
+                logger.exception("rule %s skipped this cycle", rule.key)
         for signal in external:
             self._observe(signal.key, signal.firing, signal.severity, signal.message, 1, now, active, events)
         self._send_pending()
@@ -76,7 +77,8 @@ class AlertEngine:
             rule_owned = ":" not in key and key not in rule_keys
             container_owned = key.startswith("container:") and key not in container_keys
             heartbeat_owned = key.startswith("heartbeat:") and key not in heartbeat_keys
-            if rule_owned or container_owned or heartbeat_owned:
+            checks_owned = (key.startswith("check:") or key == "checks:stale") and not self.checks_configured
+            if rule_owned or container_owned or heartbeat_owned or checks_owned:
                 state = active.pop(key)
                 state.resolved_at = now
                 self.store.alert_update(state)
@@ -148,5 +150,5 @@ def build_engine(settings: Settings, store: Store) -> AlertEngine | None:
     alerts = settings.alerts
     if alerts is None:
         return None
-    channel = None if alerts.silent else NtfyChannel(alerts.ntfy_url, alerts.ntfy_topic_file)
+    channel = None if alerts.silent else NtfyChannel(alerts.ntfy_url, alerts.ntfy_topic_file, alerts.ntfy_token_file)
     return AlertEngine(store, channel, settings)

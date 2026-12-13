@@ -49,6 +49,16 @@ def test_send_posts_to_topic_with_headers(ntfy_server, topic_file):
     assert body == b"Disk 90%"
 
 
+def test_token_file_adds_bearer_header(ntfy_server, topic_file, tmp_path):
+    url, received, _ = ntfy_server
+    token_file = tmp_path / "token"
+    token_file.write_text("tk_secret\n")
+    NtfyChannel(url, topic_file, token_file).send("t", "m", 3, "warning")
+    NtfyChannel(url, topic_file).send("t", "m", 3, "warning")
+    assert received[0][1]["Authorization"] == "Bearer tk_secret"
+    assert "Authorization" not in received[1][1]
+
+
 def test_topic_read_once(ntfy_server, topic_file):
     url, received, _ = ntfy_server
     channel = NtfyChannel(url, topic_file)

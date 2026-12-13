@@ -10,6 +10,8 @@ KEEP = {60: 86400, 600: 2592000, 3600: 31536000}
 ROLLUPS = ((60, 600), (600, 3600))
 STALE_BUFFER_SECONDS = 120
 LATEST_MAX_AGE_SECONDS = 120
+ALERT_KEEP_SECONDS = 90 * 86400
+ALERT_PRUNE_INTERVAL_SECONDS = 86400
 ALERT_COLUMNS = "id, key, severity, message, since, resolved_at, sent_fire, sent_resolve, fired_silent"
 
 
@@ -27,6 +29,7 @@ class Store:
         self._lock = threading.Lock()
         self._buffer: dict[str, dict[int, Bucket]] = {}
         self._latest: dict[str, tuple[float, float]] = {}
+        self._alerts_pruned_at = float("-inf")
         self._db = sqlite3.connect(db_path, check_same_thread=False)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute(
@@ -46,6 +49,7 @@ class Store:
         )
         self._db.execute("CREATE TABLE IF NOT EXISTS pings(name TEXT NOT NULL, ts REAL NOT NULL)")
         self._db.execute("CREATE INDEX IF NOT EXISTS pings_name_ts ON pings(name, ts)")
+        self._db.execute("CREATE INDEX IF NOT EXISTS alerts_resolved_at ON alerts(resolved_at)")
         columns = {row[1] for row in self._db.execute("PRAGMA table_info(alerts)")}
         if "fired_silent" not in columns:
             self._db.execute("ALTER TABLE alerts ADD COLUMN fired_silent INTEGER NOT NULL DEFAULT 0")
@@ -91,6 +95,15 @@ class Store:
                 "UPDATE alerts SET resolved_at = ?, sent_fire = ?, sent_resolve = ?, fired_silent = ? WHERE id = ?",
                 (state.resolved_at, state.sent_fire, state.sent_resolve, state.fired_silent, state.id),
             )
+
+    def alerts_prune(self, now: float) -> None:
+        if now - self._alerts_pruned_at < ALERT_PRUNE_INTERVAL_SECONDS:
+            return
+        with self._lock, self._db:
+            self._db.execute(
+                "DELETE FROM alerts WHERE resolved_at < ? AND sent_resolve = 1", (now - ALERT_KEEP_SECONDS,)
+            )
+        self._alerts_pruned_at = now
 
     def heartbeat_token(self, name: str, new_token: str) -> str:
         with self._lock, self._db:

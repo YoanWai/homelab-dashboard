@@ -2,6 +2,8 @@ import logging
 import urllib.request
 from pathlib import Path
 
+from dashboard.alerts.channels import TLS_CONTEXT
+
 PING_TIMEOUT_SECONDS = 10
 
 logger = logging.getLogger(__name__)
@@ -22,7 +24,7 @@ class WatchPinger:
             url = self._url_file.read_text().strip()
             # Cloudflare refuses the default Python-urllib agent (error 1010)
             request = urllib.request.Request(url, method="POST", headers={"User-Agent": "homelab-dashboard"})
-            with urllib.request.urlopen(request, timeout=PING_TIMEOUT_SECONDS):
+            with urllib.request.urlopen(request, timeout=PING_TIMEOUT_SECONDS, context=TLS_CONTEXT):
                 pass
         except Exception as error:
             self._record_failure(type(error).__name__)

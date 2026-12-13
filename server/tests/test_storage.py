@@ -1,3 +1,4 @@
+from dashboard.alerts.rules import AlertState
 from dashboard.points import Point
 from dashboard.storage import Store
 
@@ -67,3 +68,23 @@ def test_flush_prunes_series_without_points_for_over_two_minutes(tmp_path):
     assert store.buffered("gone", 0, 600) == []
     assert store.buffered("kept", 0, 600) == [(240.0, 4.0)]
     assert store.query("gone", 0, 600) == (60, [(60.0, 1.0)])
+
+
+def test_alerts_prune_drops_old_sent_resolves_at_most_daily(tmp_path):
+    store = Store(tmp_path / "d.db")
+    day = 86400.0
+    now = 200 * day
+    old_sent = AlertState("old", "warning", "m", 0, resolved_at=now - 91 * day, sent_fire=True, sent_resolve=True)
+    old_unsent = AlertState("unsent", "warning", "m", 0, resolved_at=now - 91 * day, sent_fire=True)
+    recent = AlertState("recent", "warning", "m", 0, resolved_at=now - 89 * day, sent_fire=True, sent_resolve=True)
+    active = AlertState("active", "warning", "m", 0, sent_fire=True)
+    for state in (old_sent, old_unsent, recent, active):
+        store.alert_insert(state)
+    store.alerts_prune(now)
+    remaining = {state.key for state in store.alerts_recent(10)} | {state.key for state in store.alerts_active()}
+    assert remaining == {"unsent", "recent", "active"}
+    store.alert_insert(AlertState("later", "warning", "m", 0, resolved_at=0, sent_fire=True, sent_resolve=True))
+    store.alerts_prune(now + day - 1)
+    assert "later" in {state.key for state in store.alerts_recent(10)}
+    store.alerts_prune(now + day)
+    assert "later" not in {state.key for state in store.alerts_recent(10)}

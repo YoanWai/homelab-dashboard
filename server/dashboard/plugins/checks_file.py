@@ -71,8 +71,9 @@ class ChecksFilePlugin:
         self._logged_error = self._error
 
     def _read_document(self, now: float) -> dict:
-        with self.path.open("rb") as handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+        descriptor = os.open(self.path, os.O_RDONLY | os.O_NONBLOCK)
+        with os.fdopen(descriptor, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
                 raise ChecksFileError("NotRegularFile")
             raw = handle.read(MAX_FILE_BYTES + 1)
         if len(raw) > MAX_FILE_BYTES:

@@ -1,4 +1,5 @@
 import json
+import os
 import logging
 
 import pytest
@@ -145,7 +146,7 @@ def test_settings_defaults_and_validation(tmp_path):
 
 def test_engine_stale_keeps_check_alerts_active(path, tmp_path):
     store = Store(tmp_path / "d.db")
-    settings = Settings(host="h", db_path=tmp_path / "d.db", alerts=AlertSettings(silent=True, rules=[]))
+    settings = Settings(host="h", db_path=tmp_path / "d.db", checks_file=path, alerts=AlertSettings(silent=True, rules=[]))
     engine = AlertEngine(store, None, settings)
     plugin = ChecksFilePlugin(path, 600, lambda: {s.key for s in store.alerts_active()})
     write(path, [{"key": "backup", "ok": False, "message": "no backup"}])
@@ -176,7 +177,7 @@ def test_api_checks_unconfigured(tmp_path):
 
 def test_restart_resolves_key_that_vanished_while_down(path, tmp_path):
     store = Store(tmp_path / "d.db")
-    settings = Settings(host="h", db_path=tmp_path / "d.db", alerts=AlertSettings(silent=True, rules=[]))
+    settings = Settings(host="h", db_path=tmp_path / "d.db", checks_file=path, alerts=AlertSettings(silent=True, rules=[]))
     first = ChecksFilePlugin(path, 600, lambda: {s.key for s in store.alerts_active()})
     engine = AlertEngine(store, None, settings)
     write(path, [{"key": "a", "ok": False, "message": "x"}])
@@ -227,8 +228,15 @@ def test_messages_are_sanitized(plugin, path):
     assert len(signals["check:b"].message) == 200 and signals["check:b"].message.endswith("...")
 
 
-def test_engine_ignores_resolve_signal_for_unknown_key(tmp_path):
+def test_engine_ignores_resolve_signal_for_unknown_key(path, tmp_path):
     store = Store(tmp_path / "d.db")
-    settings = Settings(host="h", db_path=tmp_path / "d.db", alerts=AlertSettings(silent=True, rules=[]))
+    settings = Settings(host="h", db_path=tmp_path / "d.db", checks_file=path, alerts=AlertSettings(silent=True, rules=[]))
     events = AlertEngine(store, None, settings).evaluate(NOW, {}, [AlertSignal("checks:stale", False, "warning", "ok")])
     assert events == [] and store.alerts_recent(10) == []
+
+
+def test_fifo_is_rejected_without_blocking(plugin, path):
+    os.mkfifo(path)
+    signals = by_key(plugin.signals(NOW))
+    assert signals["checks:stale"].firing
+    assert plugin.status(NOW)["error"] == "NotRegularFile"
