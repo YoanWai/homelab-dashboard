@@ -4,7 +4,8 @@ import sys
 import threading
 import time
 
-POLL_SECONDS = 0.1
+POLL_SECONDS = 1.0
+SHUTDOWN_POLL_SECONDS = 0.05
 KILL_AFTER_SECONDS = 5
 MAX_RESTART_DELAY_SECONDS = 30
 STABLE_AFTER_SECONDS = 60
@@ -46,6 +47,7 @@ def run_processes(
     stop: threading.Event,
     restart_delay: float = 1.0,
     env: dict[str, str] | None = None,
+    poll_seconds: float = POLL_SECONDS,
 ) -> None:
     child_env = dict(os.environ) if env is None else env
     running: dict[str, int] = {}
@@ -57,7 +59,7 @@ def run_processes(
         for name, command in commands.items():
             running[name] = _spawn(command, child_env)
             started_at[name] = time.monotonic()
-        while not stop.wait(POLL_SECONDS):
+        while not stop.wait(poll_seconds):
             for name, pid in list(running.items()):
                 if name not in exited_at:
                     exit_code = _exit_code(pid)
@@ -90,4 +92,4 @@ def _terminate_all(pids: list[int]) -> None:
                 os.kill(pid, signal.SIGKILL)
                 os.waitpid(pid, 0)
                 break
-            time.sleep(POLL_SECONDS / 2)
+            time.sleep(SHUTDOWN_POLL_SECONDS)

@@ -14,7 +14,7 @@ def test_restarts_crashed_process(tmp_path):
     marker = tmp_path / "count"
     script = f"import pathlib; p = pathlib.Path('{marker}'); p.write_text(str(int(p.read_text() or 0) + 1) if p.exists() else '1')"
     stop = threading.Event()
-    thread = threading.Thread(target=run_processes, args=({"once": [sys.executable, "-c", script]}, stop, 0.2))
+    thread = threading.Thread(target=run_processes, args=({"once": [sys.executable, "-c", script]}, stop, 0.2), kwargs={"poll_seconds": 0.1})
     thread.start()
     time.sleep(1.5)
     stop.set()
@@ -57,7 +57,7 @@ def _count_starts(tmp_path, name, seconds):
     marker = tmp_path / name
     script = f"import pathlib; p = pathlib.Path('{marker}'); p.write_text(p.read_text() + 'x' if p.exists() else 'x')"
     stop = threading.Event()
-    thread = threading.Thread(target=run_processes, args=({name: [sys.executable, "-c", script]}, stop, 0.1))
+    thread = threading.Thread(target=run_processes, args=({name: [sys.executable, "-c", script]}, stop, 0.1), kwargs={"poll_seconds": 0.1})
     thread.start()
     time.sleep(seconds)
     stop.set()
