@@ -2,12 +2,15 @@ import sqlite3
 import threading
 from pathlib import Path
 
+from dashboard.alerts.rules import AlertState
 from dashboard.points import Point
 
 RESOLUTIONS = (60, 600, 3600)
 KEEP = {60: 86400, 600: 2592000, 3600: 31536000}
 ROLLUPS = ((60, 600), (600, 3600))
 STALE_BUFFER_SECONDS = 120
+LATEST_MAX_AGE_SECONDS = 120
+ALERT_COLUMNS = "id, key, severity, message, since, resolved_at, sent_fire, sent_resolve"
 
 
 class Bucket:
@@ -23,12 +26,19 @@ class Store:
     def __init__(self, db_path: Path) -> None:
         self._lock = threading.Lock()
         self._buffer: dict[str, dict[int, Bucket]] = {}
+        self._latest: dict[str, tuple[float, float]] = {}
         self._db = sqlite3.connect(db_path, check_same_thread=False)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS points("
             "series TEXT, resolution INTEGER, ts INTEGER, value REAL, "
             "PRIMARY KEY(series, resolution, ts)) WITHOUT ROWID"
+        )
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS alerts("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, severity TEXT NOT NULL, "
+            "message TEXT NOT NULL, since REAL NOT NULL, resolved_at REAL, "
+            "sent_fire INTEGER NOT NULL DEFAULT 0, sent_resolve INTEGER NOT NULL DEFAULT 0)"
         )
         self._db.commit()
 
@@ -40,6 +50,46 @@ class Store:
                 bucket.total += point.value
                 bucket.count += 1
                 bucket.dirty = True
+                self._latest[point.series] = (point.ts, point.value)
+
+    def latest(self, series: list[str], now: float) -> dict[str, float]:
+        with self._lock:
+            newest = {name: self._latest[name] for name in series if name in self._latest}
+        return {name: value for name, (ts, value) in newest.items() if now - ts <= LATEST_MAX_AGE_SECONDS}
+
+    def alerts_active(self) -> list[AlertState]:
+        return self._alert_rows("resolved_at IS NULL")
+
+    def alerts_pending(self) -> list[AlertState]:
+        return self._alert_rows("sent_fire = 0 OR (resolved_at IS NOT NULL AND sent_resolve = 0)")
+
+    def alerts_recent(self, limit: int) -> list[AlertState]:
+        return self._alert_rows("resolved_at IS NOT NULL", f"ORDER BY resolved_at DESC, id DESC LIMIT {int(limit)}")
+
+    def alert_insert(self, state: AlertState) -> None:
+        with self._lock, self._db:
+            cursor = self._db.execute(
+                "INSERT INTO alerts(key, severity, message, since, resolved_at, sent_fire, sent_resolve) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (state.key, state.severity, state.message, state.since, state.resolved_at,
+                 state.sent_fire, state.sent_resolve),
+            )
+            state.id = cursor.lastrowid
+
+    def alert_update(self, state: AlertState) -> None:
+        with self._lock, self._db:
+            self._db.execute(
+                "UPDATE alerts SET resolved_at = ?, sent_fire = ?, sent_resolve = ? WHERE id = ?",
+                (state.resolved_at, state.sent_fire, state.sent_resolve, state.id),
+            )
+
+    def _alert_rows(self, condition: str, tail: str = "ORDER BY id") -> list[AlertState]:
+        with self._lock:
+            rows = self._db.execute(f"SELECT {ALERT_COLUMNS} FROM alerts WHERE {condition} {tail}").fetchall()
+        return [
+            AlertState(key, severity, message, since, resolved_at, bool(sent_fire), bool(sent_resolve), id)
+            for id, key, severity, message, since, resolved_at, sent_fire, sent_resolve in rows
+        ]
 
     def flush(self) -> int:
         with self._lock:

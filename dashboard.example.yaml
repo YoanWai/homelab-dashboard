@@ -6,3 +6,6 @@ disk_root: /host/root
 cgroup_root: /host/sys/fs/cgroup
 docker_socket: /socket-proxy/docker.sock
 plugins: [server, containers]
+
+alerts:
+  silent: true

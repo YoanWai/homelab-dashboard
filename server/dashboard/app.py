@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -8,6 +9,7 @@ from typing import Annotated
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
+from dashboard.alerts.engine import AlertEngine, build_engine
 from dashboard.live import Hub
 from dashboard.plugins import build_plugins
 from dashboard.plugins.base import CardSpec, Plugin
@@ -17,6 +19,7 @@ from dashboard.storage import Store
 
 KEEPALIVE_SECONDS = 15
 MAX_BATCH_NAMES = 200
+RECENT_ALERTS = 50
 
 
 async def event_stream(hub: Hub, keepalive_seconds: float = KEEPALIVE_SECONDS) -> AsyncIterator[str]:
@@ -39,16 +42,18 @@ def create_app(
     plugins: list[Plugin] | None = None,
     store: Store | None = None,
     hub: Hub | None = None,
+    engine: AlertEngine | None = None,
 ) -> FastAPI:
     plugins = build_plugins(settings) if plugins is None else plugins
     store = Store(settings.db_path) if store is None else store
     hub = Hub() if hub is None else hub
+    engine = build_engine(settings, store) if engine is None else engine
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         stop = asyncio.Event()
         scheduler = asyncio.create_task(
-            run_scheduler(plugins, store, hub, settings.flush_seconds, stop)
+            run_scheduler(plugins, store, hub, settings.flush_seconds, stop, engine)
         )
         yield
         stop.set()
@@ -58,6 +63,7 @@ def create_app(
             store.close()
 
     app = FastAPI(lifespan=lifespan)
+    app.state.alert_engine = engine
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
@@ -97,6 +103,20 @@ def create_app(
         if plugin is None:
             raise HTTPException(status_code=404, detail="containers plugin disabled")
         return getattr(plugin, "snapshot")()
+
+    def alert_json(state) -> dict:
+        row = dataclasses.asdict(state)
+        return {name: row[name] for name in ("key", "severity", "message", "since", "resolved_at")}
+
+    @app.get("/api/alerts")
+    def alerts() -> dict:
+        if engine is None:
+            raise HTTPException(status_code=404, detail="alerts disabled")
+        return {
+            "silent": engine.silent,
+            "active": [alert_json(state) for state in store.alerts_active()],
+            "recent": [alert_json(state) for state in store.alerts_recent(RECENT_ALERTS)],
+        }
 
     @app.get("/api/stream")
     def stream() -> StreamingResponse:

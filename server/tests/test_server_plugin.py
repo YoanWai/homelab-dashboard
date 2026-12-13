@@ -128,3 +128,9 @@ def test_card_lists_new_series(make_settings):
     series = build_plugins(make_settings(plugins=["server"]))[0].card.series
     for name in ("server.disk.read_bytes_per_s", "server.disk.write_bytes_per_s", "server.uptime_seconds"):
         assert name in series
+
+
+def test_memory_and_swap_percent_series(host_a):
+    values = {p.series: p.value for p in ServerPlugin(*host_a).collect(1000.0)}
+    assert values["server.swap.used_percent"] == 25.0
+    assert 0 < values["server.memory.available_percent"] < 100

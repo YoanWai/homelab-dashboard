@@ -106,7 +106,9 @@ class ServerPlugin:
             "server.cpu.percent",
             "server.memory.used_bytes",
             "server.memory.total_bytes",
+            "server.memory.available_percent",
             "server.swap.used_bytes",
+            "server.swap.used_percent",
             "server.disk.root.used_percent",
             "server.net.rx_bytes_per_s",
             "server.net.tx_bytes_per_s",
@@ -132,6 +134,9 @@ class ServerPlugin:
         values["server.memory.used_bytes"] = (meminfo["MemTotal"] - meminfo["MemAvailable"]) * KIBIBYTE
         values["server.memory.total_bytes"] = meminfo["MemTotal"] * KIBIBYTE
         values["server.swap.used_bytes"] = (meminfo["SwapTotal"] - meminfo["SwapFree"]) * KIBIBYTE
+        values["server.memory.available_percent"] = 100 * meminfo["MemAvailable"] / meminfo["MemTotal"]
+        if meminfo["SwapTotal"] > 0:
+            values["server.swap.used_percent"] = 100 * (meminfo["SwapTotal"] - meminfo["SwapFree"]) / meminfo["SwapTotal"]
         values["server.disk.root.used_percent"] = _disk_used_percent(self.disk_root)
         values["server.uptime_seconds"] = _uptime_seconds(self.proc_root)
         values["server.load.1m"] = float((self.proc_root / "loadavg").read_text().split()[0])

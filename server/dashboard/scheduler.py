@@ -3,11 +3,13 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 
+from dashboard.alerts.engine import AlertEngine, container_signals
 from dashboard.live import Hub
 from dashboard.plugins.base import Plugin
 from dashboard.storage import Store
 
 DOWNSAMPLE_SECONDS = 600
+ALERT_EVALUATION_SECONDS = 30
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +38,7 @@ async def run_scheduler(
     hub: Hub,
     flush_seconds: int,
     stop: asyncio.Event,
+    engine: AlertEngine | None = None,
 ) -> None:
     def collector(plugin: Plugin) -> Callable[[], Awaitable[None]]:
         async def collect_once() -> None:
@@ -52,8 +55,20 @@ async def run_scheduler(
     async def downsample() -> None:
         await asyncio.to_thread(store.downsample, time.time())
 
+    def evaluate_alerts(now: float) -> None:
+        external = []
+        containers = next((plugin for plugin in plugins if plugin.name == "containers"), None)
+        if engine.expected_running and containers is not None:
+            external = container_signals(getattr(containers, "snapshot")(), engine.expected_running)
+        engine.evaluate(now, store.latest(engine.series_names, now), external)
+
+    async def alerts() -> None:
+        await asyncio.to_thread(evaluate_alerts, time.time())
+
     loops = [_every(plugin.every_seconds, stop, collector(plugin)) for plugin in plugins]
     loops.append(_every(flush_seconds, stop, lambda: _guarded("flush", flush)))
     loops.append(_every(DOWNSAMPLE_SECONDS, stop, lambda: _guarded("downsample", downsample)))
+    if engine is not None:
+        loops.append(_every(ALERT_EVALUATION_SECONDS, stop, lambda: _guarded("alerts", alerts)))
     await asyncio.gather(*loops)
     await asyncio.to_thread(store.flush)
