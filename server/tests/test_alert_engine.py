@@ -276,7 +276,7 @@ def test_scheduler_evaluates_alerts_with_container_signals(tmp_path):
         await task
 
     asyncio.run(run())
-    assert channel.sent == [("box: warning", "Container web is not running", 3, "warning")]
+    assert channel.sent == [("box: critical", "Container web is not running", 5, "rotating_light")]
 
 
 def test_containers_rule_requires_containers_plugin(tmp_path):

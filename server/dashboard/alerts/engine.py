@@ -31,7 +31,7 @@ def container_signals(snapshot: dict, expected_running: list[str]) -> list[Alert
         return []
     running = {row["name"] for row in snapshot["containers"] if row["state"] == "running"}
     return [
-        AlertSignal(f"container:{name}:down", name not in running, "warning", f"Container {name} is not running")
+        AlertSignal(f"container:{name}:down", name not in running, "critical", f"Container {name} is not running")
         for name in expected_running
     ]
 
@@ -43,6 +43,7 @@ class AlertEngine:
         self.host = settings.host
         self.silent = settings.alerts.silent
         self.expected_running = settings.alerts.containers_expected_running
+        self.expected_heartbeats = {spec.name for spec in settings.heartbeats}
         self.rules = DEFAULT_RULES if settings.alerts.rules is None else settings.alerts.rules
         self.series_names = sorted(
             {rule.series for rule in self.rules} | {rule.when_series for rule in self.rules if rule.when_series}
@@ -70,10 +71,12 @@ class AlertEngine:
     def _resolve_orphans(self, now: float, active: dict[str, AlertState], events: list[AlertEvent]) -> None:
         rule_keys = {rule.key for rule in self.rules}
         container_keys = {f"container:{name}:down" for name in self.expected_running}
+        heartbeat_keys = {f"heartbeat:{name}" for name in self.expected_heartbeats}
         for key in list(active):
             rule_owned = ":" not in key and key not in rule_keys
             container_owned = key.startswith("container:") and key not in container_keys
-            if rule_owned or container_owned:
+            heartbeat_owned = key.startswith("heartbeat:") and key not in heartbeat_keys
+            if rule_owned or container_owned or heartbeat_owned:
                 state = active.pop(key)
                 state.resolved_at = now
                 self.store.alert_update(state)

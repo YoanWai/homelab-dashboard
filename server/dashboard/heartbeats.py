@@ -11,6 +11,7 @@ from dashboard.storage import Store
 PING_RETENTION_SECONDS = 30 * 86400
 PRUNE_EVERY_SECONDS = 3600
 RECENT_INTERVAL_PINGS = 21
+MIN_PING_GAP_SECONDS = 1
 
 HeartbeatState = Literal["new", "up", "late", "down"]
 
@@ -45,17 +46,25 @@ class HeartbeatRegistry:
         name = self.store.heartbeat_name_for_token(token)
         if name is None or name not in self.specs:
             return False
-        self.store.ping_insert(name, now)
-        logger.info("heartbeat %s checked in", name)
+        latest = self.store.pings_recent(name, 1)
+        if not latest or now - latest[0] >= MIN_PING_GAP_SECONDS:
+            self.store.ping_insert(name, now)
+            logger.debug("heartbeat %s checked in", name)
         self._prune(now)
         return True
 
     def _prune(self, now: float) -> None:
-        with self._prune_lock:
+        if not self._prune_lock.acquire(blocking=False):
+            return
+        try:
             if now - self._last_prune < PRUNE_EVERY_SECONDS:
                 return
+            self.store.pings_prune(now - PING_RETENTION_SECONDS, list(self.specs))
             self._last_prune = now
-        self.store.pings_prune(now - PING_RETENTION_SECONDS)
+        except Exception:
+            logger.warning("ping prune failed, retrying on a later ping", exc_info=True)
+        finally:
+            self._prune_lock.release()
 
     def states(self, now: float) -> list[HeartbeatStatus]:
         return [self._status(spec, now) for spec in self.specs.values()]

@@ -134,7 +134,7 @@ def test_url_unknown_name_404(client):
 
 def test_ping_logs_name_not_token(client, caplog):
     token = client.get("/api/heartbeats/backup/url").json()["path"].removeprefix("/ping/")
-    with caplog.at_level(logging.INFO):
+    with caplog.at_level(logging.DEBUG):
         client.get(f"/ping/{token}")
     messages = [record.getMessage() for record in caplog.records if record.name.startswith("dashboard")]
     assert messages == ["heartbeat backup checked in"]
@@ -176,3 +176,57 @@ def test_engine_fires_and_resolves_heartbeat_alert(tmp_path, store):
     registry.record_ping(token, 1900)
     engine.evaluate(1910, {}, registry.signals(1910))
     assert store.alerts_active() == []
+
+
+def test_orphaned_heartbeat_alert_resolves_once(tmp_path, store):
+    sent = []
+
+    class Channel:
+        def send(self, title, message, priority, tags):
+            sent.append(message)
+
+    with_spec = Settings(host="b", db_path=tmp_path / "d.db", heartbeats=[SPEC], alerts=AlertSettings(silent=True, rules=[]))
+    registry = HeartbeatRegistry(store, [SPEC])
+    registry.record_ping(registry.token_for("backup"), 1000)
+    AlertEngine(store, Channel(), with_spec).evaluate(1840, {}, registry.signals(1840))
+    assert len(store.alerts_active()) == 1
+    without_spec = Settings(host="b", db_path=tmp_path / "d.db", alerts=AlertSettings(silent=True, rules=[]))
+    engine = AlertEngine(store, Channel(), without_spec)
+    events = engine.evaluate(1850, {}, [])
+    assert [event.kind for event in events] == ["resolve"]
+    assert store.alerts_active() == []
+    assert engine.evaluate(1860, {}, []) == []
+
+
+def test_ping_flood_stores_one_row(registry, store):
+    token = registry.token_for("backup")
+    assert all(registry.record_ping(token, 5000 + i / 1000) for i in range(100))
+    assert len(store.pings_recent("backup", 200)) == 1
+    registry.record_ping(token, 5001)
+    assert len(store.pings_recent("backup", 200)) == 2
+
+
+def test_prune_removes_pings_of_names_not_in_config(store):
+    store.ping_insert("gone", 1e9)
+    registry = HeartbeatRegistry(store, [SPEC])
+    registry.record_ping(registry.token_for("backup"), 1e9)
+    assert store.pings_recent("gone", 5) == []
+
+
+def test_prune_failure_does_not_fail_ping(registry, store, monkeypatch, caplog):
+    token = registry.token_for("backup")
+
+    def broken(before, names):
+        raise sqlite3.OperationalError("locked")
+
+    monkeypatch.setattr(store, "pings_prune", broken)
+    with caplog.at_level(logging.WARNING):
+        assert registry.record_ping(token, 10000) is True
+    assert "ping prune failed" in caplog.text
+    assert registry._last_prune == 0.0
+
+
+def test_warns_when_heartbeats_without_alerts(tmp_path, store, caplog):
+    with caplog.at_level(logging.WARNING):
+        create_app(Settings(host="b", db_path=tmp_path / "d.db", heartbeats=[SPEC]), [], store)
+    assert "heartbeats are configured but alerts are not" in caplog.text

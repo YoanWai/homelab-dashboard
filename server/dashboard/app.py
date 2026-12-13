@@ -1,6 +1,7 @@
 import asyncio
 import dataclasses
 import json
+import logging
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -23,6 +24,8 @@ from dashboard.storage import Store
 KEEPALIVE_SECONDS = 15
 MAX_BATCH_NAMES = 200
 RECENT_ALERTS = 50
+
+logger = logging.getLogger(__name__)
 
 
 async def event_stream(hub: Hub, keepalive_seconds: float = KEEPALIVE_SECONDS) -> AsyncIterator[str]:
@@ -52,6 +55,8 @@ def create_app(
     hub = Hub() if hub is None else hub
     engine = build_engine(settings, store) if engine is None else engine
     heartbeats = HeartbeatRegistry(store, settings.heartbeats)
+    if settings.heartbeats and engine is None:
+        logger.warning("heartbeats are configured but alerts are not, so heartbeats will never alert")
     checks = (
         None if settings.checks_file is None else ChecksFilePlugin(settings.checks_file, settings.checks_max_age_seconds)
     )

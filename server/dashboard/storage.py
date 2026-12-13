@@ -113,9 +113,13 @@ class Store:
             ).fetchall()
         return [ts for (ts,) in reversed(rows)]
 
-    def pings_prune(self, before: float) -> None:
+    def pings_prune(self, before: float, names: list[str]) -> None:
+        for name in names:
+            with self._lock, self._db:
+                self._db.execute("DELETE FROM pings WHERE name = ? AND ts < ?", (name, before))
         with self._lock, self._db:
-            self._db.execute("DELETE FROM pings WHERE ts < ?", (before,))
+            marks = ", ".join("?" * len(names))
+            self._db.execute(f"DELETE FROM pings WHERE name NOT IN ({marks})", names)
 
     def _alert_rows(self, condition: str, tail: str = "ORDER BY id") -> list[AlertState]:
         with self._lock:
