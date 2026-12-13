@@ -12,6 +12,9 @@ services:
       - data:/data
       - /var/lib/homelab-dashboard/socket:/socket-proxy:ro
       - ./dashboard.yaml:/config/dashboard.yaml:ro
+      - ${DASHBOARD_NTFY_TOPIC_FILE:-/etc/homelab-dashboard/ntfy-topic}:/secrets/ntfy-topic:ro
+      - ${DASHBOARD_WATCH_URL_FILE:-/etc/homelab-dashboard/watch-url}:/secrets/watch-url:ro
+      - ${DASHBOARD_CHECKS_DIR:-/var/lib/homelab-dashboard/checks}:/host-checks:ro
     restart: unless-stopped
     pid: host
     healthcheck:

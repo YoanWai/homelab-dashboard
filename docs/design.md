@@ -31,6 +31,9 @@ One self-hosted dashboard for a home server. It shows host metrics with history,
 - The proxy runs as `10002:<host docker group id>` (`DOCKER_GID`, required in `.env`): the group lets it read `/var/run/docker.sock` (mounted read-only). The dashboard runs as `10001:10001`. The two never share a uid, so under `pid: host` the dashboard cannot open the proxy's `/proc/<pid>/root` or other ptrace-guarded files, and a host docker gid of 10001 or any other value changes nothing. The socket directory is owned by `10002:10001` with mode 2750: the setgid bit gives the socket group 10001 (socket-proxy has no flag for the socket's group), and the socket mode 0660 lets only that group connect. The proxy has no network, a read-only root filesystem, `cap_drop: [ALL]`, `no-new-privileges` and a 32 MB limit.
 - Under `pid: host`, tini is not PID 1, so it runs with `-s` (child subreaper) to keep reaping orphaned grandchildren.
 - Containers with `network_mode` `host`, `container:...` or `service:...` get no network series: the counters in their network namespace belong to the host or to another container.
+- Alerts (milestone 3): an engine evaluates threshold rules, expected containers, heartbeats and the host checks file every 30 s, keeps alert state in SQLite and pushes fire and resolve once each through ntfy. The ntfy topic lives in a read-only mounted file, never in config or the API.
+- Host-only checks (VPN, SMART, backups, failed units and so on) need root on the host. A host script writes them to a JSON checks file that the dashboard mounts read-only, so the container stays non-root.
+- The off-site watcher is a Cloudflare Worker with one Durable Object per watched install, keyed by token. It is free, always on and outside the home network. The dashboard pings it every 60 s, and its alarm pushes "down" after 180 s without a ping.
 - Per-container metrics need cgroup v2 with the systemd cgroup driver (scope directories `system.slice/docker-<id>.scope`). A running container without that directory gets one warning per container id.
 
 ## Performance budget
@@ -42,7 +45,7 @@ One self-hosted dashboard for a home server. It shows host metrics with history,
 | Container CPU | under 1% of one core |
 | SQLite size after one year | under 1 GB |
 
-Measured results are in [budget-m1.md](budget-m1.md).
+Measured results are in [budget-m1.md](budget-m1.md), [budget-m2.md](budget-m2.md) and [budget-m3.md](budget-m3.md).
 
 ## Customization
 
@@ -60,8 +63,8 @@ Measured results are in [budget-m1.md](budget-m1.md).
 ## Roadmap
 
 1. Skeleton and budget. Done.
-2. Containers.
-3. Heartbeats, alerts and a remote watch mode.
+2. Containers. Done.
+3. Heartbeats, alerts and an off-site watcher (Cloudflare Worker). Done, except watcher pushes: ntfy.sh answers the Worker with HTTP 429 (see the README).
 4. Service and backup cards.
 5. CI runner view.
 6. Docs, plugin guide and built-in login.

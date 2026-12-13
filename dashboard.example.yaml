@@ -9,6 +9,8 @@ plugins: [server, containers]
 
 alerts:
   silent: true
+  # ntfy_topic_file: /secrets/ntfy-topic
+  # containers_expected_running: [my-app]
 
 heartbeats: []
 # heartbeats:
@@ -17,8 +19,8 @@ heartbeats: []
 #     grace_seconds: 3600
 #     severity: warning
 
-# checks_file: /checks/checks.json
+# checks_file: /host-checks/checks.json
 # checks_max_age_seconds: 600
 
-# watch_ping_url_file: /run/secrets/watch_ping_url
+# watch_ping_url_file: /secrets/watch-url
 # watch_ping_seconds: 60
