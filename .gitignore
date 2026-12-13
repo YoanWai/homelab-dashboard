@@ -10,3 +10,6 @@ dashboard.yaml
 .claude/
 .superpowers/
 web/AGENTS.md
+
+watcher/node_modules/
+watcher/.wrangler/

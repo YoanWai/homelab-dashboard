@@ -52,6 +52,8 @@ The disk probe directory must live on the filesystem you want to measure (usuall
 | `plugins` | `["server"]` | Enabled plugins (`server`, `containers`) |
 | `checks_file` | unset | JSON file written by a host script, turns on the checks feature |
 | `checks_max_age_seconds` | `600` | Age after which the checks file counts as stale |
+| `watch_ping_url_file` | unset | File holding the off-site watcher ping URL (see `watcher/README.md`) |
+| `watch_ping_seconds` | `60` | How often the watcher is pinged |
 
 Unknown keys are rejected.
 

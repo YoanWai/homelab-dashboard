@@ -19,3 +19,6 @@ heartbeats: []
 
 # checks_file: /checks/checks.json
 # checks_max_age_seconds: 600
+
+# watch_ping_url_file: /run/secrets/watch_ping_url
+# watch_ping_seconds: 60

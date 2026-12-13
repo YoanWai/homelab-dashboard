@@ -219,7 +219,12 @@ def test_alerts_endpoint(tmp_path):
     settings = Settings(host="box", db_path=tmp_path / "d.db", alerts=AlertSettings(rules=[DISK]))
     app = create_app(settings, [], store)
     with TestClient(app) as client:
-        assert client.get("/api/alerts").json() == {"silent": True, "active": [], "recent": []}
+        assert client.get("/api/alerts").json() == {
+            "silent": True,
+            "active": [],
+            "recent": [],
+            "watch": {"configured": False, "last_ok": None, "last_error": None},
+        }
         engine = app.state.alert_engine
         engine.evaluate(0, {"disk": 90}, [])
         engine.evaluate(30, {"disk": 90}, [])

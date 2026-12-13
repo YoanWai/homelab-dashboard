@@ -9,6 +9,7 @@ from dashboard.live import Hub
 from dashboard.plugins.base import Plugin
 from dashboard.plugins.checks_file import ChecksFilePlugin
 from dashboard.storage import Store
+from dashboard.watch_ping import WatchPinger
 
 DOWNSAMPLE_SECONDS = 600
 ALERT_EVALUATION_SECONDS = 30
@@ -43,6 +44,8 @@ async def run_scheduler(
     engine: AlertEngine | None = None,
     heartbeats: HeartbeatRegistry | None = None,
     checks: ChecksFilePlugin | None = None,
+    watch: WatchPinger | None = None,
+    watch_seconds: int = 60,
 ) -> None:
     def collector(plugin: Plugin) -> Callable[[], Awaitable[None]]:
         async def collect_once() -> None:
@@ -73,10 +76,15 @@ async def run_scheduler(
     async def alerts() -> None:
         await asyncio.to_thread(evaluate_alerts, time.time())
 
+    async def watch_ping() -> None:
+        await asyncio.to_thread(watch.ping, time.time())
+
     loops = [_every(plugin.every_seconds, stop, collector(plugin)) for plugin in plugins]
     loops.append(_every(flush_seconds, stop, lambda: _guarded("flush", flush)))
     loops.append(_every(DOWNSAMPLE_SECONDS, stop, lambda: _guarded("downsample", downsample)))
     if engine is not None:
         loops.append(_every(ALERT_EVALUATION_SECONDS, stop, lambda: _guarded("alerts", alerts)))
+    if watch is not None:
+        loops.append(_every(watch_seconds, stop, lambda: _guarded("watch ping", watch_ping)))
     await asyncio.gather(*loops)
     await asyncio.to_thread(store.flush)

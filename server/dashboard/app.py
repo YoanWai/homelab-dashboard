@@ -18,6 +18,7 @@ from dashboard.plugins import build_plugins
 from dashboard.plugins.base import CardSpec, Plugin
 from dashboard.plugins.checks_file import ChecksFilePlugin
 from dashboard.scheduler import run_scheduler
+from dashboard.watch_ping import WatchPinger
 from dashboard.settings import Settings
 from dashboard.storage import Store
 
@@ -67,11 +68,24 @@ def create_app(
         )
     )
 
+    watch = None if settings.watch_ping_url_file is None else WatchPinger(settings.watch_ping_url_file)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         stop = asyncio.Event()
         scheduler = asyncio.create_task(
-            run_scheduler(plugins, store, hub, settings.flush_seconds, stop, engine, heartbeats, checks)
+            run_scheduler(
+                plugins,
+                store,
+                hub,
+                settings.flush_seconds,
+                stop,
+                engine,
+                heartbeats,
+                checks,
+                watch,
+                settings.watch_ping_seconds,
+            )
         )
         yield
         stop.set()
@@ -134,6 +148,7 @@ def create_app(
             "silent": engine.silent,
             "active": [alert_json(state) for state in store.alerts_active()],
             "recent": [alert_json(state) for state in store.alerts_recent(RECENT_ALERTS)],
+            "watch": WatchPinger.unconfigured_status() if watch is None else watch.status(),
         }
 
     @app.get("/api/checks")

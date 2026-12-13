@@ -1,0 +1,16 @@
+name = "homelab-watcher"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+NTFY_URL = "https://ntfy.sh"
+GRACE_SECONDS = "180"
+WATCH_NAME = "homelab"
+
+[[durable_objects.bindings]]
+name = "WATCH"
+class_name = "Watch"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Watch"]
