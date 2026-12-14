@@ -33,6 +33,8 @@ Open http://127.0.0.1:7110.
 
 The compose file also starts `socket-proxy` ([wollomatic/socket-proxy](https://github.com/wollomatic/socket-proxy)). It has no network, mounts `/var/run/docker.sock` read-only and allows a single request, `GET /containers/json`. Inspect, logs and every other path are denied. The proxy runs as uid 10002 with the host docker group (`DOCKER_GID` in `.env`, required). The dashboard runs as uid 10001, group 10001. The socket directory has the setgid bit and group 10001, so the proxy's socket (mode 0660) belongs to group 10001 and only the dashboard can connect.
 
+Container changes (`created`, `started`, `stopped` with exit code, `restarted`, `removed`) are derived from consecutive container lists, kept 7 days (at most 2,000 rows) and served by `GET /api/containers/events?since=<unix>` (default last 24 hours, newest first, max 500). The first list after a dashboard start records nothing. A restart is detected when a running container reports `Up N seconds` with N younger than the time since the previous poll.
+
 Containers on the host network or sharing another container's network (`network_mode: host`, `container:...`, `service:...`) show "Host network" or "Shared network" instead of rates, because their counters are not their own.
 
 The dashboard runs with `pid: host` so cgroup process ids resolve to `/host/proc/<pid>/net/dev` for per-container network rates. That shows it the host process list, which the read-only `/host/proc` mount already exposes. It stays non-root with `no-new-privileges` and every capability dropped. See [docs/design.md](docs/design.md).
@@ -60,6 +62,8 @@ The disk probe directory must live on the filesystem you want to measure (usuall
 | `checks_file` | unset | JSON file written by a host script, turns on the checks feature |
 | `checks_max_age_seconds` | `600` | Age after which the checks file counts as stale |
 | `cards_dir` | unset | Folder of card JSON files, turns on custom cards (see Custom cards) |
+| `containers_port_label` | unset | Container label whose comma-separated integers are shown as extra ports (invalid parts skipped with one warning per container) |
+| `container_descriptions_file` | unset | Text file with lines `<container-or-project> <description>`, `#` comments allowed, re-read every 60 s. A container name match wins over its project |
 | `watch_ping_url_file` | unset | File holding the off-site watcher ping URL (see `watcher/README.md`) |
 | `watch_ping_seconds` | `60` | How often the watcher is pinged |
 

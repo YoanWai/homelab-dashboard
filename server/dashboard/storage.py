@@ -12,6 +12,9 @@ STALE_BUFFER_SECONDS = 120
 LATEST_MAX_AGE_SECONDS = 120
 ALERT_KEEP_SECONDS = 90 * 86400
 ALERT_PRUNE_INTERVAL_SECONDS = 86400
+CONTAINER_EVENT_KEEP_SECONDS = 7 * 86400
+CONTAINER_EVENT_MAX_ROWS = 2000
+CONTAINER_EVENT_PRUNE_INTERVAL_SECONDS = 3600
 ALERT_COLUMNS = "id, key, severity, message, since, resolved_at, sent_fire, sent_resolve, fired_silent"
 
 
@@ -30,6 +33,7 @@ class Store:
         self._buffer: dict[str, dict[int, Bucket]] = {}
         self._latest: dict[str, tuple[float, float]] = {}
         self._alerts_pruned_at = float("-inf")
+        self._container_events_pruned_at = float("-inf")
         self._db = sqlite3.connect(db_path, check_same_thread=False)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute(
@@ -48,6 +52,12 @@ class Store:
             "CREATE TABLE IF NOT EXISTS heartbeats(name TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE)"
         )
         self._db.execute("CREATE TABLE IF NOT EXISTS pings(name TEXT NOT NULL, ts REAL NOT NULL)")
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS container_events("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, container_id TEXT NOT NULL, "
+            "name TEXT NOT NULL, event TEXT NOT NULL, exit_code INTEGER)"
+        )
+        self._db.execute("CREATE INDEX IF NOT EXISTS container_events_ts ON container_events(ts)")
         self._db.execute("CREATE INDEX IF NOT EXISTS pings_name_ts ON pings(name, ts)")
         self._db.execute("CREATE INDEX IF NOT EXISTS alerts_resolved_at ON alerts(resolved_at)")
         columns = {row[1] for row in self._db.execute("PRAGMA table_info(alerts)")}
@@ -104,6 +114,34 @@ class Store:
                 "DELETE FROM alerts WHERE resolved_at < ? AND sent_resolve = 1", (now - ALERT_KEEP_SECONDS,)
             )
         self._alerts_pruned_at = now
+
+    def container_events_add(self, events: list[dict], now: float) -> None:
+        with self._lock, self._db:
+            self._db.executemany(
+                "INSERT INTO container_events(ts, container_id, name, event, exit_code) "
+                "VALUES (:ts, :container_id, :name, :event, :exit_code)",
+                events,
+            )
+            if now - self._container_events_pruned_at >= CONTAINER_EVENT_PRUNE_INTERVAL_SECONDS:
+                self._db.execute("DELETE FROM container_events WHERE ts < ?", (now - CONTAINER_EVENT_KEEP_SECONDS,))
+                self._db.execute(
+                    "DELETE FROM container_events WHERE id <= "
+                    "(SELECT id FROM container_events ORDER BY id DESC LIMIT 1 OFFSET ?)",
+                    (CONTAINER_EVENT_MAX_ROWS,),
+                )
+                self._container_events_pruned_at = now
+
+    def container_events_since(self, since: float, limit: int) -> list[dict]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT ts, container_id, name, event, exit_code FROM container_events "
+                "WHERE ts >= ? ORDER BY ts DESC, id DESC LIMIT ?",
+                (since, limit),
+            ).fetchall()
+        return [
+            {"ts": ts, "container_id": container_id, "name": name, "event": event, "exit_code": exit_code}
+            for ts, container_id, name, event, exit_code in rows
+        ]
 
     def heartbeat_token(self, name: str, new_token: str) -> str:
         with self._lock, self._db:

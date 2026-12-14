@@ -1,14 +1,26 @@
 import errno
 import logging
+import re
 from pathlib import Path
 
 from dashboard.docker_client import ContainerInfo, DockerUnavailable, list_containers
 from dashboard.plugins.base import CardSpec
+from dashboard.plugins.safe_file import FileContentError, clean_text, read_regular_file
 from dashboard.points import Point
+from dashboard.storage import Store
 
 logger = logging.getLogger(__name__)
 
 MICROSECONDS_PER_SECOND = 1_000_000
+
+DESCRIPTIONS_REREAD_SECONDS = 60
+DESCRIPTIONS_MAX_BYTES = 64 * 1024
+DESCRIPTION_CHARS = 160
+RESTART_MARGIN_SECONDS = 2
+STOPPED_STATES = ("exited", "dead")
+IDLE_STATES = ("created", "exited", "dead", "restarting")
+EXIT_CODE = re.compile(r"^Exited \((-?\d+)\)")
+YOUNG_UPTIME = re.compile(r"^Up (?:Less than a second|(\d+) seconds?)(?: |$)")
 
 Sample = tuple[float, int, tuple[int, int] | None]
 
@@ -53,6 +65,59 @@ def _has_own_network(network_mode: str) -> bool:
     return network_mode != "host" and not network_mode.startswith(("container:", "service:"))
 
 
+def _young_uptime_seconds(status: str) -> int | None:
+    match = YOUNG_UPTIME.match(status)
+    if match is None:
+        return None
+    return int(match.group(1) or 0)
+
+
+def _parse_extra_ports(value: str, container_name: str, label: str, warned: set[str], container_id: str) -> list[int]:
+    ports = []
+    for part in value.split(","):
+        part = part.strip()
+        if part.isascii() and part.isdigit() and 0 < int(part) <= 65535:
+            ports.append(int(part))
+        elif part and container_id not in warned:
+            warned.add(container_id)
+            logger.warning("label %s of container %s has an invalid port %r, skipped", label, container_name, part)
+    return ports
+
+
+class DescriptionsFile:
+    def __init__(self, path: Path):
+        self.path = path
+        self._last_read = float("-inf")
+        self._entries: dict[str, str] = {}
+        self._logged_error: str | None = None
+
+    def entries(self, now: float) -> dict[str, str]:
+        if now - self._last_read >= DESCRIPTIONS_REREAD_SECONDS:
+            self._last_read = now
+            self._reload()
+        return self._entries
+
+    def _reload(self) -> None:
+        try:
+            text = read_regular_file(self.path, DESCRIPTIONS_MAX_BYTES).decode()
+        except (OSError, FileContentError, UnicodeDecodeError) as error:
+            description = str(error) if isinstance(error, FileContentError) else type(error).__name__
+            if self._logged_error != description:
+                logger.warning("container descriptions file %s unreadable: %s", self.path, description)
+            self._logged_error = description
+            return
+        self._logged_error = None
+        entries = {}
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            parts = stripped.split(None, 1)
+            if len(parts) == 2:
+                entries[parts[0]] = clean_text(parts[1], DESCRIPTION_CHARS)
+        self._entries = entries
+
+
 def _rate(current: int, before: int, elapsed: float) -> float | None:
     if elapsed <= 0 or current < before:
         return None
@@ -64,7 +129,20 @@ class ContainersPlugin:
     every_seconds = 10
     card = CardSpec(plugin="containers", type="containers", title="Containers", series=[])
 
-    def __init__(self, socket_path: Path, cgroup_root: Path, proc_root: Path):
+    def __init__(
+        self,
+        socket_path: Path,
+        cgroup_root: Path,
+        proc_root: Path,
+        store: Store | None = None,
+        port_label: str | None = None,
+        descriptions_file: Path | None = None,
+    ):
+        self.store = store
+        self.port_label = port_label
+        self.descriptions = None if descriptions_file is None else DescriptionsFile(descriptions_file)
+        self._last_seen: tuple[float, dict[str, ContainerInfo]] | None = None
+        self._warned_label: set[str] = set()
         self.socket_path = socket_path
         self.cgroup_root = cgroup_root
         self.proc_root = proc_root
@@ -82,7 +160,9 @@ class ContainersPlugin:
             return []
         self._record_availability(True)
         try:
-            return self._collect_running(containers, now)
+            points = self._collect_running(containers, now)
+            self._record_events(containers, now)
+            return points
         except Exception as error:
             self._snapshot = {
                 "available": False,
@@ -96,9 +176,13 @@ class ContainersPlugin:
         points: list[Point] = []
         rows: list[dict] = []
         samples: dict[str, Sample] = {}
+        descriptions = {} if self.descriptions is None else self.descriptions.entries(now)
         for container in containers:
             row = {
-                **container.model_dump(),
+                **container.model_dump(exclude={"labels"}),
+                "extra_ports": self._extra_ports(container),
+                "description": descriptions.get(container.name, descriptions.get(container.project)),
+                "project_description": descriptions.get(container.project),
                 "cpu_percent": None,
                 "memory_bytes": None,
                 "rx_bytes_per_s": None,
@@ -112,10 +196,51 @@ class ContainersPlugin:
                 samples[container.id] = sample
             points.extend(self._points_for(container.name, now, row))
         self._previous = samples
-        self._warned_missing_scope &= {container.id for container in containers}
+        current_ids = {container.id for container in containers}
+        self._warned_missing_scope &= current_ids
+        self._warned_label &= current_ids
         rows.sort(key=lambda row: (row["project"] or "", row["name"]))
         self._snapshot = {"available": True, "error": None, "error_kind": None, "containers": rows}
         return points
+
+    def _extra_ports(self, container: ContainerInfo) -> list[int]:
+        value = None if self.port_label is None else container.labels.get(self.port_label)
+        if value is None:
+            return []
+        return _parse_extra_ports(value, container.name, self.port_label, self._warned_label, container.id)
+
+    def _record_events(self, containers: list[ContainerInfo], now: float) -> None:
+        current = {container.id: container for container in containers}
+        if self._last_seen is not None and self.store is not None:
+            previous_now, previous = self._last_seen
+            events = self._diff(previous, current, now - previous_now)
+            if events:
+                self.store.container_events_add([{**event, "ts": now} for event in events], now)
+        self._last_seen = (now, current)
+
+    @staticmethod
+    def _diff(previous: dict[str, ContainerInfo], current: dict[str, ContainerInfo], elapsed: float) -> list[dict]:
+        def event(container: ContainerInfo, kind: str, exit_code: int | None = None) -> dict:
+            return {"container_id": container.id, "name": container.name, "event": kind, "exit_code": exit_code}
+
+        events = []
+        for container in current.values():
+            before = previous.get(container.id)
+            if before is None:
+                events.append(event(container, "created"))
+                if container.state == "running":
+                    events.append(event(container, "started"))
+            elif before.state == "running" and container.state in STOPPED_STATES:
+                match = EXIT_CODE.match(container.status)
+                events.append(event(container, "stopped", int(match.group(1)) if match else None))
+            elif before.state in IDLE_STATES and container.state == "running":
+                events.append(event(container, "started"))
+            elif before.state == "running" == container.state:
+                uptime = _young_uptime_seconds(container.status)
+                if uptime is not None and uptime + RESTART_MARGIN_SECONDS < elapsed:
+                    events.append(event(container, "restarted"))
+        events.extend(event(container, "removed") for container_id, container in previous.items() if container_id not in current)
+        return events
 
     def snapshot(self) -> dict:
         return {**self._snapshot, "containers": [dict(row) for row in self._snapshot["containers"]]}

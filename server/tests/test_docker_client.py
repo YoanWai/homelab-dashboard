@@ -98,3 +98,24 @@ def test_invalid_json_raises_docker_unavailable(serve_docker):
     socket_path, _ = serve_docker(body=b"not json")
     with pytest.raises(DockerUnavailable):
         list_containers(socket_path)
+
+
+def test_ports_collapse_ipv6_duplicates_and_skip_unpublished(serve_docker):
+    sample = json.loads(SAMPLE.read_text())
+    sample[0]["Ports"] = [
+        {"IP": "0.0.0.0", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"},
+        {"IP": "::", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"},
+        {"IP": "127.0.0.1", "PrivatePort": 53, "PublicPort": 5353, "Type": "udp"},
+        {"PrivatePort": 443, "Type": "tcp"},
+    ]
+    socket_path, _ = serve_docker(body=json.dumps(sample).encode())
+    web = list_containers(socket_path)[0]
+    assert [port.model_dump() for port in web.ports] == [
+        {"private": 80, "public": 8080, "ip": "0.0.0.0", "type": "tcp"},
+        {"private": 53, "public": 5353, "ip": "127.0.0.1", "type": "udp"},
+    ]
+
+
+def test_labels_are_kept(serve_docker):
+    socket_path, _ = serve_docker()
+    assert list_containers(socket_path)[0].labels["com.docker.compose.project"] == "demo"

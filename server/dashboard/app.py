@@ -26,6 +26,8 @@ from dashboard.storage import Store
 KEEPALIVE_SECONDS = 15
 MAX_BATCH_NAMES = 200
 RECENT_ALERTS = 50
+EVENTS_DEFAULT_WINDOW_SECONDS = 86400
+EVENTS_MAX = 500
 
 logger = logging.getLogger(__name__)
 
@@ -52,8 +54,8 @@ def create_app(
     hub: Hub | None = None,
     engine: AlertEngine | None = None,
 ) -> FastAPI:
-    plugins = build_plugins(settings) if plugins is None else plugins
     store = Store(settings.db_path) if store is None else store
+    plugins = build_plugins(settings, store) if plugins is None else plugins
     hub = Hub() if hub is None else hub
     engine = build_engine(settings, store) if engine is None else engine
     heartbeats = HeartbeatRegistry(store, settings.heartbeats)
@@ -132,12 +134,21 @@ def create_app(
         resolution = next(iter(results.values()))[0]
         return {"resolution": resolution, "series": {name: points for name, (_, points) in results.items()}}
 
-    @app.get("/api/containers")
-    def containers() -> dict:
+    def containers_plugin() -> Plugin:
         plugin = next((plugin for plugin in plugins if plugin.name == "containers"), None)
         if plugin is None:
             raise HTTPException(status_code=404, detail="containers plugin disabled")
-        return getattr(plugin, "snapshot")()
+        return plugin
+
+    @app.get("/api/containers")
+    def containers() -> dict:
+        return getattr(containers_plugin(), "snapshot")()
+
+    @app.get("/api/containers/events")
+    def container_events(since: float | None = None) -> dict:
+        containers_plugin()
+        start = time.time() - EVENTS_DEFAULT_WINDOW_SECONDS if since is None else since
+        return {"events": store.container_events_since(start, EVENTS_MAX)}
 
     def alert_json(state) -> dict:
         row = dataclasses.asdict(state)

@@ -6,9 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from dashboard.docker_client import ContainerInfo, DockerUnavailable
+from dashboard.docker_client import ContainerInfo, DockerUnavailable, PortBinding
 from dashboard.plugins import build_plugins
 from dashboard.plugins.containers import ContainersPlugin
+from dashboard.storage import Store
 
 FIXTURES = Path(__file__).parent / "fixtures"
 CONTAINERS_JSON = FIXTURES / "containers" / "containers_json.json"
@@ -28,6 +29,7 @@ def sample_containers() -> list[ContainerInfo]:
             project=raw["Labels"].get("com.docker.compose.project"),
             created=raw["Created"],
             network_mode=raw["HostConfig"]["NetworkMode"],
+            labels=raw["Labels"],
         )
         for raw in json.loads(CONTAINERS_JSON.read_text())
     ]
@@ -266,3 +268,169 @@ def test_missing_scope_on_first_sight_warns_once_per_container(plugin, host_root
     assert "demo-web.1" in warning.getMessage()
     assert str(host_root / WEB_SCOPE) in warning.getMessage()
     assert "systemd cgroup driver" in warning.getMessage()
+
+
+@pytest.fixture
+def store(tmp_path):
+    return Store(tmp_path / "events.db")
+
+
+def eventful_plugin(host_root, store, **options):
+    return ContainersPlugin(Path("/unused.sock"), host_root / "cgroup", host_root / "proc", store=store, **options)
+
+
+def events_of(store):
+    return [(row["name"], row["event"], row["exit_code"]) for row in reversed(store.container_events_since(0, 500))]
+
+
+def replace_container(docker, name, **changes):
+    docker["containers"] = [
+        c.model_copy(update=changes) if c.name == name else c for c in docker["containers"]
+    ]
+
+
+def test_first_snapshot_records_no_events_and_unchanged_polls_stay_quiet(host_root, docker, store):
+    plugin = eventful_plugin(host_root, store)
+    plugin.collect(1000.0)
+    plugin.collect(1010.0)
+    assert events_of(store) == []
+
+
+def test_state_transitions_and_removal_are_recorded(host_root, docker, store):
+    plugin = eventful_plugin(host_root, store)
+    plugin.collect(1000.0)
+    replace_container(docker, "demo.db", state="exited", status="Exited (137) 2 seconds ago")
+    plugin.collect(1010.0)
+    replace_container(docker, "demo.db", state="running", status="Up 1 second")
+    plugin.collect(1020.0)
+    replace_container(docker, "demo.db", status="Up 11 seconds")
+    docker["containers"] = [c for c in docker["containers"] if c.name != "demo-job"]
+    plugin.collect(1030.0)
+    assert events_of(store) == [
+        ("demo.db", "stopped", 137),
+        ("demo.db", "started", None),
+        ("demo-job", "removed", None),
+    ]
+
+
+def test_new_running_container_is_created_then_started_and_new_exited_only_created(host_root, docker, store):
+    plugin = eventful_plugin(host_root, store)
+    plugin.collect(1000.0)
+    template = docker["containers"][0]
+    docker["containers"] = docker["containers"] + [
+        template.model_copy(update={"id": "a" * 64, "name": "fresh"}),
+        template.model_copy(update={"id": "b" * 64, "name": "fresh-done", "state": "exited", "status": "Exited (0) 1 second ago"}),
+    ]
+    plugin.collect(1010.0)
+    assert sorted(events_of(store)) == [
+        ("fresh", "created", None),
+        ("fresh", "started", None),
+        ("fresh-done", "created", None),
+    ]
+
+
+def test_restart_between_polls_is_detected_from_young_uptime(host_root, docker, store):
+    plugin = eventful_plugin(host_root, store)
+    plugin.collect(1000.0)
+    replace_container(docker, "demo-web.1", status="Up 3 seconds")
+    plugin.collect(1010.0)
+    replace_container(docker, "demo-web.1", status="Up 13 seconds")
+    plugin.collect(1020.0)
+    assert events_of(store) == [("demo-web.1", "restarted", None)]
+
+
+def test_recreated_container_with_same_name_is_removed_and_created(host_root, docker, store):
+    plugin = eventful_plugin(host_root, store)
+    plugin.collect(1000.0)
+    replace_container(docker, "demo.db", id="c" * 64, status="Up 2 seconds")
+    plugin.collect(1010.0)
+    assert sorted(events_of(store)) == [("demo.db", "created", None), ("demo.db", "removed", None), ("demo.db", "started", None)]
+
+
+def test_restart_of_dashboard_does_not_duplicate_or_invent_events(host_root, docker, store):
+    first = eventful_plugin(host_root, store)
+    first.collect(1000.0)
+    replace_container(docker, "demo.db", state="exited", status="Exited (1) 1 second ago")
+    first.collect(1010.0)
+    restarted = eventful_plugin(host_root, store)
+    restarted.collect(1020.0)
+    restarted.collect(1030.0)
+    assert events_of(store) == [("demo.db", "stopped", 1)]
+
+
+def test_docker_outage_keeps_previous_state_and_records_nothing(host_root, docker, store):
+    plugin = eventful_plugin(host_root, store)
+    plugin.collect(1000.0)
+    docker["down"] = True
+    plugin.collect(1010.0)
+    docker["down"] = False
+    plugin.collect(1020.0)
+    assert events_of(store) == []
+
+
+def test_churn_stays_bounded(host_root, docker, store):
+    plugin = eventful_plugin(host_root, store)
+    plugin.collect(0.0)
+    template = docker["containers"][0]
+    base = list(docker["containers"])
+    for minute in range(1, 1500):
+        ci = template.model_copy(update={"id": f"{minute:064d}", "name": f"ci-{minute}"})
+        docker["containers"] = base + [ci]
+        plugin.collect(minute * 60.0)
+        docker["containers"] = base
+        plugin.collect(minute * 60.0 + 30)
+    assert len(store.container_events_since(0, 5000)) <= 2000 + 3 * 60
+
+
+def test_ports_extra_ports_and_descriptions_in_snapshot(host_root, docker, store, tmp_path, caplog):
+    caplog.set_level(logging.WARNING, logger="dashboard.plugins.containers")
+    descriptions = tmp_path / "descriptions.txt"
+    descriptions.write_text("# comment\n\ndemo   the demo stack\ndemo.db\tmain database\n")
+    replace_container(
+        docker,
+        "demo-web.1",
+        ports=[PortBinding(private=80, public=8080, ip="0.0.0.0", type="tcp")],
+        labels={"com.docker.compose.project": "demo", "app.ports": "3000, 3001,x,70000,"},
+    )
+    plugin = eventful_plugin(host_root, store, port_label="app.ports", descriptions_file=descriptions)
+    for now in (1000.0, 1010.0):
+        plugin.collect(now)
+    by_name = snapshot_by_name(plugin)
+    web = by_name["demo-web.1"]
+    assert web["ports"] == [{"private": 80, "public": 8080, "ip": "0.0.0.0", "type": "tcp"}]
+    assert web["extra_ports"] == [3000, 3001]
+    assert web["description"] == "the demo stack"
+    assert web["project_description"] == "the demo stack"
+    assert by_name["demo.db"]["description"] == "main database"
+    assert by_name["demo.db"]["project_description"] == "the demo stack"
+    assert by_name["demo.db"]["extra_ports"] == []
+    assert "labels" not in web
+    [warning] = [r for r in caplog.records if "app.ports" in r.getMessage()]
+    assert "demo-web.1" in warning.getMessage()
+
+
+def test_descriptions_reread_at_most_every_minute_and_bad_file_keeps_last_good(host_root, docker, store, tmp_path, caplog):
+    caplog.set_level(logging.WARNING, logger="dashboard.plugins.containers")
+    descriptions = tmp_path / "descriptions.txt"
+    descriptions.write_text("demo.db first\n")
+    plugin = eventful_plugin(host_root, store, descriptions_file=descriptions)
+    plugin.collect(1000.0)
+    descriptions.write_text("demo.db second\n")
+    plugin.collect(1030.0)
+    assert snapshot_by_name(plugin)["demo.db"]["description"] == "first"
+    plugin.collect(1061.0)
+    assert snapshot_by_name(plugin)["demo.db"]["description"] == "second"
+    descriptions.write_bytes(b"\xff\xfe")
+    plugin.collect(1130.0)
+    plugin.collect(1200.0)
+    assert snapshot_by_name(plugin)["demo.db"]["description"] == "second"
+    assert len([r for r in caplog.records if "descriptions" in r.getMessage()]) == 1
+
+
+def test_build_plugins_passes_container_settings(make_settings, tmp_path, store):
+    settings = make_settings(
+        plugins=["containers"], docker_socket=Path("/x.sock"), containers_port_label="p", container_descriptions_file=tmp_path / "d"
+    )
+    [built] = build_plugins(settings, store)
+    assert built.port_label == "p"
+    assert built.store is store

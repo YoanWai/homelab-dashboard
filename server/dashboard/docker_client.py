@@ -13,6 +13,13 @@ class DockerUnavailable(Exception):
     pass
 
 
+class PortBinding(BaseModel):
+    private: int
+    public: int
+    ip: str
+    type: str
+
+
 class ContainerInfo(BaseModel):
     id: str
     name: str
@@ -22,6 +29,8 @@ class ContainerInfo(BaseModel):
     project: str | None
     created: float
     network_mode: str
+    ports: list[PortBinding] = []
+    labels: dict[str, str] = {}
 
 
 class _UnixHTTPConnection(http.client.HTTPConnection):
@@ -33,6 +42,16 @@ class _UnixHTTPConnection(http.client.HTTPConnection):
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(self.timeout)
         self.sock.connect(str(self._socket_path))
+
+
+def _published_ports(raw_ports: list[dict]) -> list[PortBinding]:
+    ports: dict[tuple[int, int, str], PortBinding] = {}
+    for raw in raw_ports:
+        if "PublicPort" not in raw:
+            continue
+        key = (raw["PublicPort"], raw["PrivatePort"], raw["Type"])
+        ports.setdefault(key, PortBinding(private=raw["PrivatePort"], public=raw["PublicPort"], ip=raw["IP"], type=raw["Type"]))
+    return list(ports.values())
 
 
 def list_containers(socket_path: Path, timeout: float = 5.0) -> list[ContainerInfo]:
@@ -56,6 +75,8 @@ def list_containers(socket_path: Path, timeout: float = 5.0) -> list[ContainerIn
             state=raw["State"],
             status=raw["Status"],
             project=(raw.get("Labels") or {}).get(COMPOSE_PROJECT_LABEL),
+            ports=_published_ports(raw.get("Ports") or []),
+            labels=raw.get("Labels") or {},
             created=raw["Created"],
             network_mode=raw["HostConfig"]["NetworkMode"],
         )

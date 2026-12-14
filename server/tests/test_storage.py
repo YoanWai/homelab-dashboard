@@ -88,3 +88,39 @@ def test_alerts_prune_drops_old_sent_resolves_at_most_daily(tmp_path):
     assert "later" in {state.key for state in store.alerts_recent(10)}
     store.alerts_prune(now + day)
     assert "later" not in {state.key for state in store.alerts_recent(10)}
+
+
+def event(ts, name="web", kind="started"):
+    return {"ts": ts, "container_id": "id-" + name, "name": name, "event": kind, "exit_code": None}
+
+
+def test_container_events_newest_first_and_since_filter(tmp_path):
+    store = Store(tmp_path / "d.db")
+    store.container_events_add([event(100.0), event(200.0, kind="stopped")], 200.0)
+    assert [row["ts"] for row in store.container_events_since(0, 500)] == [200.0, 100.0]
+    assert [row["ts"] for row in store.container_events_since(150, 500)] == [200.0]
+    assert [row["ts"] for row in store.container_events_since(0, 1)] == [200.0]
+
+
+def test_container_events_drop_after_seven_days(tmp_path):
+    store = Store(tmp_path / "d.db")
+    day = 86400.0
+    store.container_events_add([event(0.0), event(5 * day)], 5 * day)
+    store.container_events_add([event(8 * day)], 8 * day)
+    assert [row["ts"] for row in store.container_events_since(0, 500)] == [8 * day, 5 * day]
+
+
+def test_container_events_capped_at_2000_rows(tmp_path):
+    store = Store(tmp_path / "d.db")
+    store.container_events_add([event(float(n)) for n in range(2500)], 2500.0)
+    rows = store.container_events_since(0, 5000)
+    assert len(rows) == 2000
+    assert rows[0]["ts"] == 2499.0 and rows[-1]["ts"] == 500.0
+
+
+def test_container_events_prune_runs_at_most_hourly(tmp_path):
+    store = Store(tmp_path / "d.db")
+    store.container_events_add([event(0.0)], 0.0)
+    store.container_events_add([event(8 * 86400.0)], 8 * 86400.0)
+    store.container_events_add([event(1.0)], 8 * 86400.0 + 60)
+    assert [row["ts"] for row in store.container_events_since(0, 500)] == [8 * 86400.0, 1.0]

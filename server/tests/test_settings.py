@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from dashboard.settings import load_settings
+from dashboard.settings import Settings, load_settings
 
 
 def test_loads_example():
@@ -25,3 +25,11 @@ def test_rejects_empty_file(tmp_path):
     path.write_text("")
     with pytest.raises(ValidationError):
         load_settings(path)
+
+
+def test_container_detail_settings_default_to_unset_and_reject_unknown():
+    settings = Settings(host="h", db_path=Path("d.db"))
+    assert settings.containers_port_label is None
+    assert settings.container_descriptions_file is None
+    configured = Settings(host="h", db_path=Path("d.db"), containers_port_label="app.ports", container_descriptions_file=Path("d.txt"))
+    assert configured.containers_port_label == "app.ports"

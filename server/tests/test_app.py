@@ -175,3 +175,26 @@ def test_series_batch_caps_names_at_200(client):
     assert client.get("/api/series/batch", params=params).status_code == 422
     params["names"] = params["names"][:200]
     assert client.get("/api/series/batch", params=params).status_code == 200
+
+
+def test_container_events_endpoint_defaults_to_last_day_newest_first(tmp_path, store, hub):
+    now = time.time()
+    store.container_events_add(
+        [
+            {"ts": now - 2 * 86400, "container_id": "a", "name": "old", "event": "started", "exit_code": None},
+            {"ts": now - 3600, "container_id": "b", "name": "web", "event": "stopped", "exit_code": 1},
+            {"ts": now - 60, "container_id": "b", "name": "web", "event": "started", "exit_code": None},
+        ],
+        now,
+    )
+    settings = Settings(host="test-host", db_path=tmp_path / "d.db")
+    with TestClient(create_app(settings, [FakeServerPlugin(), FakeContainersPlugin()], store, hub)) as client:
+        events = client.get("/api/containers/events").json()["events"]
+        assert [(e["name"], e["event"], e["exit_code"]) for e in events] == [("web", "started", None), ("web", "stopped", 1)]
+        everything = client.get("/api/containers/events", params={"since": 0}).json()["events"]
+        assert len(everything) == 3
+        assert client.get("/api/containers/events", params={"since": "x"}).status_code == 422
+
+
+def test_container_events_disabled_returns_404(client):
+    assert client.get("/api/containers/events").status_code == 404
