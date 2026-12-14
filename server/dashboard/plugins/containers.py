@@ -219,7 +219,10 @@ class ContainersPlugin:
             previous_now, previous = self._last_seen
             events = self._diff(previous, current, observed_at - previous_now)
             if events:
-                self.store.container_events_add([{**event, "ts": now} for event in events], now)
+                try:
+                    self.store.container_events_add([{**event, "ts": now} for event in events], now)
+                except Exception:
+                    logger.exception("could not store %d container events", len(events))
         self._last_seen = (observed_at, current)
 
     @staticmethod

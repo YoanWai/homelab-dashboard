@@ -505,3 +505,19 @@ def test_label_ports_are_deduped_and_capped(host_root, docker, store):
     plugin.collect(1000.0)
     ports = snapshot_by_name(plugin)["demo-web.1"]["extra_ports"]
     assert ports == list(range(3000, 3020))
+
+
+def test_event_store_failure_keeps_snapshot_and_points(host_root, docker, store, monkeypatch, caplog):
+    plugin = eventful_plugin(host_root, store)
+    plugin.collect(1000.0)
+    replace_container(docker, "demo.db", state="exited", status="Exited (1) 1 second ago")
+
+    def failing_add(*args, **kwargs):
+        raise RuntimeError("disk I/O error")
+
+    monkeypatch.setattr(store, "container_events_add", failing_add)
+    with caplog.at_level(logging.ERROR):
+        plugin.collect(1010.0)
+    assert plugin.snapshot()["available"] is True
+    assert plugin.snapshot()["error_kind"] is None
+    assert "could not store" in caplog.text

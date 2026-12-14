@@ -31,7 +31,7 @@ def plugin(tmp_path):
 
 
 def test_valid_card_is_returned_with_items(plugin, tmp_path):
-    item = {"name": "editor", "status": "ok", "detail": "120 ms", "description": "software factory"}
+    item = {"name": "editor", "status": "ok", "detail": "120 ms", "description": "editor web app"}
     write(tmp_path, "services.json", card([item]))
     result = plugin.status(NOW)
     assert result["configured"] is True

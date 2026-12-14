@@ -220,3 +220,10 @@ export function eventView(change: ContainerEvent): { label: string; tone: StateT
 export function timelineOffset(timestamp: number, nowSeconds: number, windowSeconds: number): number {
   return Math.min(1, Math.max(0, 1 - (nowSeconds - timestamp) / windowSeconds));
 }
+
+export const EVENTS_API_CAP = 500;
+
+export function changesHeadline(count: number): string {
+  if (count >= EVENTS_API_CAP) return `Latest ${EVENTS_API_CAP} changes`;
+  return `${count === 1 ? "1 change" : `${count} changes`} in the last 24 hours`;
+}

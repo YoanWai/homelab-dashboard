@@ -1,7 +1,7 @@
 "use client";
 
 import { formatAge } from "@/lib/alerts";
-import { eventView, timelineOffset, type ContainerEvent, type StateTone } from "@/lib/containers";
+import { changesHeadline, eventView, timelineOffset, type ContainerEvent, type StateTone } from "@/lib/containers";
 import { useNowSeconds, usePolled } from "@/lib/use-live-series";
 
 const EVENTS_POLL_MILLISECONDS = 30_000;
@@ -50,7 +50,7 @@ export function ContainerTimeline() {
         </h3>
         {polled.data && (
           <p className="text-sm text-dim tabular-nums">
-            {events.length === 1 ? "1 change" : `${events.length} changes`} in the last 24 hours
+            {changesHeadline(events.length)}
           </p>
         )}
       </div>

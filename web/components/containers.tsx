@@ -405,7 +405,7 @@ export function ContainersSection({
               <div key={group.project ?? ""} role="group" aria-labelledby={headingId}>
                 <h3 id={headingId} className="flex items-center gap-2.5 px-2 pb-1 text-sm font-medium" style={{ color }}>
                   <span className="size-2 rotate-45 rounded-[2px]" style={{ background: color, boxShadow: `0 0 8px ${color}` }} aria-hidden />
-                  {group.project ?? "Not in a compose project"}
+                  <span className="min-w-0 truncate">{group.project ?? "Not in a compose project"}</span>
                   <span className="text-xs font-normal text-dim tabular-nums">{group.rows.length}</span>
                   {projectMemory !== undefined && (
                     <span className="ml-auto text-xs font-normal text-dim tabular-nums">

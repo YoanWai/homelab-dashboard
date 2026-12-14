@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  changesHeadline,
   containerSeries,
   eventView,
   formatUptime,
@@ -222,4 +223,10 @@ test("places a change on the 24 hour track, newest at the right edge, clamped", 
   expect(timelineOffset(1000 - 43200, 1000, 86400)).toBe(0.5);
   expect(timelineOffset(1000 - 99999, 1000, 86400)).toBe(0);
   expect(timelineOffset(1010, 1000, 86400)).toBe(1);
+});
+
+test("changesHeadline names the cap instead of a 24 hour count when the list is full", () => {
+  expect(changesHeadline(1)).toBe("1 change in the last 24 hours");
+  expect(changesHeadline(499)).toBe("499 changes in the last 24 hours");
+  expect(changesHeadline(500)).toBe("Latest 500 changes");
 });
