@@ -17,6 +17,7 @@ from dashboard.live import Hub
 from dashboard.plugins import build_plugins
 from dashboard.plugins.base import CardSpec, Plugin
 from dashboard.plugins.checks_file import ChecksFilePlugin
+from dashboard.plugins.custom_cards import CustomCardsPlugin
 from dashboard.scheduler import run_scheduler
 from dashboard.watch_ping import WatchPinger
 from dashboard.settings import Settings
@@ -67,6 +68,8 @@ def create_app(
             lambda: {state.key for state in store.alerts_active()},
         )
     )
+
+    custom_cards = None if settings.cards_dir is None else CustomCardsPlugin(settings.cards_dir)
 
     watch = None if settings.watch_ping_url_file is None else WatchPinger(settings.watch_ping_url_file)
 
@@ -156,6 +159,12 @@ def create_app(
         if checks is None:
             return {"configured": False, "generated_at": None, "stale": False, "error": None, "checks": []}
         return checks.status(time.time())
+
+    @app.get("/api/custom-cards")
+    def custom_cards_status() -> dict:
+        if custom_cards is None:
+            return {"configured": False, "cards": [], "errors": []}
+        return custom_cards.status(time.time())
 
     @app.get("/api/heartbeats")
     def heartbeat_list() -> list[dict]:

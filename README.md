@@ -59,6 +59,7 @@ The disk probe directory must live on the filesystem you want to measure (usuall
 | `heartbeats` | `[]` | Heartbeat checks (see Heartbeats) |
 | `checks_file` | unset | JSON file written by a host script, turns on the checks feature |
 | `checks_max_age_seconds` | `600` | Age after which the checks file counts as stale |
+| `cards_dir` | unset | Folder of card JSON files, turns on custom cards (see Custom cards) |
 | `watch_ping_url_file` | unset | File holding the off-site watcher ping URL (see `watcher/README.md`) |
 | `watch_ping_seconds` | `60` | How often the watcher is pinged |
 
@@ -122,6 +123,16 @@ A host script rewrites `checks_file` regularly (under 1 MB). Writers must write 
 ```
 
 `generated_at` is unix seconds. Keys match `[A-Za-z0-9_.:-]{1,128}`, severity is `warning` (default) or `critical`. A failing check raises the alert `check:<key>`. A missing, unreadable or stale file raises one `checks:stale` alert and leaves the other check alerts as they were. Invalid entries are skipped with one log warning each. A failing check whose entry becomes invalid keeps its previous alert state, and a check that disappears from a fresh file resolves, also after a dashboard restart. `generated_at` must be finite and at most 300 s in the future. Messages are cleaned of control characters and cut to 200 characters.
+
+### Custom cards
+
+Host scripts drop one JSON file per card into `cards_dir` (up to 20 files named `*.json`, read in file name order, the rest are reported as `TooManyFiles`). Each file is at most 256 KB, a regular file, and written atomically: write a temp file in the same directory (not ending in `.json`), then rename it over the card. Cards are display only and never raise alerts, use the checks file for that.
+
+```json
+{"version": 1, "title": "Services", "generated_at": 1760000000, "max_age_seconds": 300, "items": [{"name": "factory-editor", "status": "ok", "detail": "120 ms", "description": "software factory editor"}]}
+```
+
+`version` must be `1`. `generated_at` is unix seconds, finite and at most 300 s in the future. `max_age_seconds` is optional (default 600, at most 86400), a card older than that shows as stale. `status` is `ok`, `warning`, `critical` or `unknown`. Limits: `title` 60 characters, `name` 64, `detail` 120, `description` 160, 200 items per card. Text is cleaned of control characters, cut with `...` and rendered as plain text. Unknown keys are ignored. A wrong type on a known key skips that item (one log warning per file and item), or invalidates the card for a wrong top-level key. An invalid or half-written file keeps the previous good card on the page (it goes stale as it ages) and adds an entry to `errors` in `GET /api/custom-cards`, with one log warning per file. A deleted file removes its card on the next read. Files are re-read at most every 15 s.
 
 ## Development
 

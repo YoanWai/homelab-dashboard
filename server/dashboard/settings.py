@@ -71,6 +71,7 @@ class Settings(BaseModel):
     heartbeats: list[HeartbeatSpec] = []
     checks_file: Path | None = None
     checks_max_age_seconds: int = Field(default=600, gt=0)
+    cards_dir: Path | None = None
     watch_ping_url_file: Path | None = None
     watch_ping_seconds: int = Field(default=60, gt=0)
 

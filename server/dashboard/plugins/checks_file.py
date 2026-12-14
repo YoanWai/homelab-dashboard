@@ -1,14 +1,12 @@
 import json
 import logging
-import math
-import os
 import re
-import stat
 import threading
 from collections.abc import Callable
 from pathlib import Path
 
 from dashboard.alerts.rules import AlertSignal
+from dashboard.plugins.safe_file import FileContentError, clean_text, read_regular_file, require_timestamp
 
 MAX_FILE_BYTES = 1024 * 1024
 READ_INTERVAL_SECONDS = 30
@@ -16,21 +14,13 @@ CHECK_KEY = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 SEVERITIES = ("warning", "critical")
 STALE_KEY = "checks:stale"
 KEY_PREFIX = "check:"
-MAX_FUTURE_SECONDS = 300
 MAX_MESSAGE_CHARS = 200
-CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-WHITESPACE = re.compile(r"\s+")
 
 logger = logging.getLogger(__name__)
 
 
-class ChecksFileError(Exception):
-    pass
-
-
 def clean_message(message: str) -> str:
-    cleaned = WHITESPACE.sub(" ", CONTROL_CHARACTERS.sub(" ", message)).strip()
-    return cleaned if len(cleaned) <= MAX_MESSAGE_CHARS else cleaned[: MAX_MESSAGE_CHARS - 3] + "..."
+    return clean_text(message, MAX_MESSAGE_CHARS)
 
 
 def format_age(seconds: float) -> str:
@@ -57,7 +47,7 @@ class ChecksFilePlugin:
         self._last_read = now
         try:
             document = self._read_document(now)
-        except ChecksFileError as error:
+        except FileContentError as error:
             self._error = str(error)
         except (OSError, ValueError, OverflowError, RecursionError) as error:
             self._error = type(error).__name__
@@ -71,21 +61,13 @@ class ChecksFilePlugin:
         self._logged_error = self._error
 
     def _read_document(self, now: float) -> dict:
-        descriptor = os.open(self.path, os.O_RDONLY | os.O_NONBLOCK)
-        with os.fdopen(descriptor, "rb") as handle:
-            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-                raise ChecksFileError("NotRegularFile")
-            raw = handle.read(MAX_FILE_BYTES + 1)
-        if len(raw) > MAX_FILE_BYTES:
-            raise ChecksFileError("FileTooLarge")
+        raw = read_regular_file(self.path, MAX_FILE_BYTES)
         document = json.loads(raw)
-        generated_at = document.get("generated_at") if isinstance(document, dict) else None
-        if isinstance(generated_at, bool) or not isinstance(generated_at, (int, float)):
-            raise ChecksFileError("InvalidDocument")
-        if not math.isfinite(generated_at) or generated_at - now > MAX_FUTURE_SECONDS:
-            raise ChecksFileError("InvalidDocument")
+        if not isinstance(document, dict):
+            raise FileContentError("InvalidDocument")
+        require_timestamp(document.get("generated_at"), now)
         if not isinstance(document.get("checks"), list):
-            raise ChecksFileError("InvalidDocument")
+            raise FileContentError("InvalidDocument")
         return document
 
     def _valid_entries(self, entries: list) -> list[dict]:
