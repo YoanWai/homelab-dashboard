@@ -71,15 +71,17 @@ Unknown keys are rejected.
 
 ### Secrets and host files
 
-The compose file mounts three host paths read-only. Each has a generic default and can be moved with a variable in `.env`:
+The compose file mounts five host paths read-only. Each has a generic default and can be moved with a variable in `.env`:
 
 | Variable | Default | Mounted at |
 |---|---|---|
 | `DASHBOARD_NTFY_TOPIC_FILE` | `/etc/homelab-dashboard/ntfy-topic` | `/secrets/ntfy-topic` |
 | `DASHBOARD_WATCH_URL_FILE` | `/etc/homelab-dashboard/watch-url` | `/secrets/watch-url` |
 | `DASHBOARD_CHECKS_DIR` | `/var/lib/homelab-dashboard/checks` | `/host-checks` |
+| `DASHBOARD_CARDS_DIR` | `/var/lib/homelab-dashboard/cards` | `/host-cards` |
+| `DASHBOARD_DESCRIPTIONS_FILE` | `/etc/homelab-dashboard/descriptions.conf` | `/config/descriptions.conf` |
 
-The dashboard runs as uid 10001, so give the files group 10001 and mode 0440 (directory 0750). Docker creates a missing path as an empty directory, so create the files before the first `docker compose up`. The topic and the watch URL are secrets: keep them out of the repo and out of `dashboard.yaml`. Then point the settings at the mounts: `alerts.ntfy_topic_file: /secrets/ntfy-topic`, `watch_ping_url_file: /secrets/watch-url`, `checks_file: /host-checks/checks.json`.
+The dashboard runs as uid 10001, so give the files group 10001 and mode 0440 (directory 0750). Docker creates a missing path as an empty directory, so create the files before the first `docker compose up`. The topic and the watch URL are secrets: keep them out of the repo and out of `dashboard.yaml`. Then point the settings at the mounts: `alerts.ntfy_topic_file: /secrets/ntfy-topic`, `watch_ping_url_file: /secrets/watch-url`, `checks_file: /host-checks/checks.json`, `cards_dir: /host-cards`, `container_descriptions_file: /config/descriptions.conf`. Docker mounts a single file by inode, so a descriptions file that is replaced (a new file renamed over it, as `install` and many editors do) shows up only after `docker compose restart dashboard`.
 
 ### Alerts
 
@@ -149,18 +151,18 @@ Local dev: run `uv run python -m dashboard serve --config dashboard.yaml` (API o
 
 ## Resource budget
 
-Measured on a home server (Ubuntu, amd64 laptop, 16 cores, 15.6 GB RAM, Docker). Details in [docs/budget-m3.md](docs/budget-m3.md).
+Measured on a home server (Ubuntu, amd64 laptop, 16 cores, 15.6 GB RAM, Docker). Details in [docs/budget-m4.md](docs/budget-m4.md).
 
-Latest runs (milestone 3, alerts live, idle, 5 minutes each):
+Latest run (milestone 4, custom cards and change timeline live, idle, 30 samples):
 
 | Metric | Target | Measured |
 |---|---|---|
-| Python memory (launcher + API) | under 100 MB | 82.4, 84.6 and 87.9 MB |
-| Next.js memory | under 200 MB | 78.6, 78.8 and 80.7 MB |
-| Container CPU (average) | under 1% of one core | 0.55% (0.81% by cgroup integral, see the budget doc) |
+| Python memory (launcher + API) | under 100 MB | 86.7 MB |
+| Next.js memory | under 200 MB | 80.1 MB |
+| Container CPU (average) | under 1% of one core | 0.77% (0.77% by cgroup integral) |
 | SQLite after one year | under 1 GB | about 82 MB (estimated in [docs/budget-m2.md](docs/budget-m2.md), may be 1.5 to 2 times that) |
 
-Earlier runs are kept in [docs/budget-m1.md](docs/budget-m1.md) and [docs/budget-m2.md](docs/budget-m2.md).
+Earlier runs are kept in [docs/budget-m1.md](docs/budget-m1.md), [docs/budget-m2.md](docs/budget-m2.md) and [docs/budget-m3.md](docs/budget-m3.md).
 
 ## Roadmap
 

@@ -34,6 +34,8 @@ One self-hosted dashboard for a home server. It shows host metrics with history,
 - Alerts (milestone 3): an engine evaluates threshold rules, expected containers, heartbeats and the host checks file every 30 s, keeps alert state in SQLite and pushes fire and resolve once each through ntfy. The ntfy topic lives in a read-only mounted file, never in config or the API.
 - Host-only checks (VPN, SMART, backups, failed units and so on) need root on the host. A host script writes them to a JSON checks file that the dashboard mounts read-only, so the container stays non-root.
 - The off-site watcher is a Cloudflare Worker with a single Durable Object, so one deployment watches one install. The ping token is a Worker secret, compared in constant time. It is free, always on and outside the home network. The dashboard pings it every 60 s, and its alarm reports "down" after 180 s without a ping, then "back up" on the next ping if the down notice reached any channel. Email through Cloudflare Email Routing is the primary channel. ntfy is optional (with an access token, since ntfy.sh rate-limits anonymous publishing from shared Worker addresses). Each channel is retried on its own, so a failing one never blocks or repeats the other.
+- Custom cards (milestone 4): host scripts write card JSON files into a folder the dashboard mounts read-only, the same pattern as the checks file. Service probes that need host networking or systemd (loopback HTTP, `systemctl is-active`) and backup timestamps under root-only paths run in a root host script every minute, so the container keeps its bridge network and uid 10001. Cards are display only, alerts still come from the checks file.
+- Container changes (milestone 4) are derived from consecutive `/containers/json` snapshots, because the proxy allows no `/events`. A container created and removed between two polls (10 s apart) leaves no event.
 - Per-container metrics need cgroup v2 with the systemd cgroup driver (scope directories `system.slice/docker-<id>.scope`). A running container without that directory gets one warning per container id.
 
 ## Performance budget
@@ -45,7 +47,7 @@ One self-hosted dashboard for a home server. It shows host metrics with history,
 | Container CPU | under 1% of one core |
 | SQLite size after one year | under 1 GB |
 
-Measured results are in [budget-m1.md](budget-m1.md), [budget-m2.md](budget-m2.md) and [budget-m3.md](budget-m3.md).
+Measured results are in [budget-m1.md](budget-m1.md), [budget-m2.md](budget-m2.md), [budget-m3.md](budget-m3.md) and [budget-m4.md](budget-m4.md).
 
 ## Customization
 
