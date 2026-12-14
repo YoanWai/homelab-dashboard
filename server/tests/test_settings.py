@@ -27,7 +27,7 @@ def test_rejects_empty_file(tmp_path):
         load_settings(path)
 
 
-def test_container_detail_settings_default_to_unset_and_reject_unknown():
+def test_container_detail_settings_default_to_unset_and_accept_values():
     settings = Settings(host="h", db_path=Path("d.db"))
     assert settings.containers_port_label is None
     assert settings.container_descriptions_file is None

@@ -124,3 +124,10 @@ def test_container_events_prune_runs_at_most_hourly(tmp_path):
     store.container_events_add([event(8 * 86400.0)], 8 * 86400.0)
     store.container_events_add([event(1.0)], 8 * 86400.0 + 60)
     assert [row["ts"] for row in store.container_events_since(0, 500)] == [8 * 86400.0, 1.0]
+
+
+def test_container_events_prune_by_itself_on_a_quiet_host(tmp_path):
+    store = Store(tmp_path / "d.db")
+    store.container_events_add([event(0.0)], 0.0)
+    store.container_events_prune(8 * 86400.0)
+    assert store.container_events_since(0, 500) == []

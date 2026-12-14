@@ -39,7 +39,7 @@ def sample_containers() -> list[ContainerInfo]:
 def docker(monkeypatch):
     state = {"containers": sample_containers(), "down": False}
 
-    def fake_list(socket_path, timeout=5.0):
+    def fake_list(socket_path, timeout=5.0, port_label=None):
         if state["down"]:
             raise DockerUnavailable("proxy down")
         return state["containers"]
@@ -275,8 +275,24 @@ def store(tmp_path):
     return Store(tmp_path / "events.db")
 
 
+CLOCK = {"now": 0.0}
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    monkeypatch.setattr("dashboard.plugins.containers.time.time", lambda: CLOCK["now"])
+
+
 def eventful_plugin(host_root, store, **options):
-    return ContainersPlugin(Path("/unused.sock"), host_root / "cgroup", host_root / "proc", store=store, **options)
+    plugin = ContainersPlugin(Path("/unused.sock"), host_root / "cgroup", host_root / "proc", store=store, **options)
+    collect = plugin.collect
+
+    def collect_on_the_tick(now):
+        CLOCK["now"] = now
+        return collect(now)
+
+    plugin.collect = collect_on_the_tick
+    return plugin
 
 
 def events_of(store):
@@ -434,3 +450,58 @@ def test_build_plugins_passes_container_settings(make_settings, tmp_path, store)
     [built] = build_plugins(settings, store)
     assert built.port_label == "p"
     assert built.store is store
+
+
+def test_slow_docker_answer_does_not_fake_a_restart(host_root, docker, store, monkeypatch):
+    clock = {"now": 1009.0}
+    monkeypatch.setattr("dashboard.plugins.containers.time.time", lambda: clock["now"])
+    plugin = eventful_plugin(host_root, store)
+    plugin.collect(1000.0)
+    replace_container(docker, "demo-web.1", status="Up 4 seconds")
+    clock["now"] = 1010.0
+    plugin.collect(1010.0)
+    assert events_of(store) == []
+
+
+@pytest.mark.parametrize(
+    ("status", "restarted"),
+    [("Up Less than a second", True), ("Up 3 seconds (healthy)", True), ("Up About a minute", False), ("Up 30 seconds", False)],
+)
+def test_restart_heuristic_by_status_text(host_root, docker, store, monkeypatch, status, restarted):
+    monkeypatch.setattr("dashboard.plugins.containers.time.time", lambda: 1030.0)
+    plugin = eventful_plugin(host_root, store)
+    monkeypatch.setattr("dashboard.plugins.containers.time.time", lambda: 1000.0)
+    plugin.collect(1000.0)
+    monkeypatch.setattr("dashboard.plugins.containers.time.time", lambda: 1030.0)
+    replace_container(docker, "demo-web.1", status=status)
+    plugin.collect(1030.0)
+    assert (("demo-web.1", "restarted", None) in events_of(store)) is restarted
+
+
+def test_crash_loop_records_stopped_with_exit_code_each_cycle(host_root, docker, store):
+    plugin = eventful_plugin(host_root, store)
+    plugin.collect(1000.0)
+    cycle = [
+        ("restarting", "Restarting (1) 2 seconds ago"),
+        ("running", "Up 1 second"),
+        ("restarting", "Restarting (1) 3 seconds ago"),
+        ("running", "Up Less than a second"),
+    ]
+    for step, (state, status) in enumerate(cycle, start=1):
+        replace_container(docker, "demo-web.1", state=state, status=status)
+        plugin.collect(1000.0 + 10 * step)
+    assert events_of(store) == [
+        ("demo-web.1", "stopped", 1),
+        ("demo-web.1", "started", None),
+        ("demo-web.1", "stopped", 1),
+        ("demo-web.1", "started", None),
+    ]
+
+
+def test_label_ports_are_deduped_and_capped(host_root, docker, store):
+    many = ",".join(str(3000 + n) for n in range(30))
+    replace_container(docker, "demo-web.1", labels={"app.ports": f"3000,3000,{many}"})
+    plugin = eventful_plugin(host_root, store, port_label="app.ports")
+    plugin.collect(1000.0)
+    ports = snapshot_by_name(plugin)["demo-web.1"]["extra_ports"]
+    assert ports == list(range(3000, 3020))

@@ -122,14 +122,19 @@ class Store:
                 "VALUES (:ts, :container_id, :name, :event, :exit_code)",
                 events,
             )
-            if now - self._container_events_pruned_at >= CONTAINER_EVENT_PRUNE_INTERVAL_SECONDS:
-                self._db.execute("DELETE FROM container_events WHERE ts < ?", (now - CONTAINER_EVENT_KEEP_SECONDS,))
-                self._db.execute(
-                    "DELETE FROM container_events WHERE id <= "
-                    "(SELECT id FROM container_events ORDER BY id DESC LIMIT 1 OFFSET ?)",
-                    (CONTAINER_EVENT_MAX_ROWS,),
-                )
-                self._container_events_pruned_at = now
+        self.container_events_prune(now)
+
+    def container_events_prune(self, now: float) -> None:
+        if now - self._container_events_pruned_at < CONTAINER_EVENT_PRUNE_INTERVAL_SECONDS:
+            return
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM container_events WHERE ts < ?", (now - CONTAINER_EVENT_KEEP_SECONDS,))
+            self._db.execute(
+                "DELETE FROM container_events WHERE id <= "
+                "(SELECT id FROM container_events ORDER BY id DESC LIMIT 1 OFFSET ?)",
+                (CONTAINER_EVENT_MAX_ROWS,),
+            )
+        self._container_events_pruned_at = now
 
     def container_events_since(self, since: float, limit: int) -> list[dict]:
         with self._lock:

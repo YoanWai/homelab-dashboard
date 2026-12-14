@@ -3,7 +3,7 @@ import json
 import socket
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 COMPOSE_PROJECT_LABEL = "com.docker.compose.project"
 LIST_PATH = "/containers/json?all=1"
@@ -30,7 +30,7 @@ class ContainerInfo(BaseModel):
     created: float
     network_mode: str
     ports: list[PortBinding] = []
-    labels: dict[str, str] = {}
+    labels: dict[str, str] = Field(default={}, exclude=True)
 
 
 class _UnixHTTPConnection(http.client.HTTPConnection):
@@ -50,11 +50,11 @@ def _published_ports(raw_ports: list[dict]) -> list[PortBinding]:
         if "PublicPort" not in raw:
             continue
         key = (raw["PublicPort"], raw["PrivatePort"], raw["Type"])
-        ports.setdefault(key, PortBinding(private=raw["PrivatePort"], public=raw["PublicPort"], ip=raw["IP"], type=raw["Type"]))
+        ports.setdefault(key, PortBinding(private=raw["PrivatePort"], public=raw["PublicPort"], ip=raw.get("IP", ""), type=raw["Type"]))
     return list(ports.values())
 
 
-def list_containers(socket_path: Path, timeout: float = 5.0) -> list[ContainerInfo]:
+def list_containers(socket_path: Path, timeout: float = 5.0, port_label: str | None = None) -> list[ContainerInfo]:
     connection = _UnixHTTPConnection(socket_path, timeout)
     try:
         connection.request("GET", LIST_PATH)
@@ -76,7 +76,7 @@ def list_containers(socket_path: Path, timeout: float = 5.0) -> list[ContainerIn
             status=raw["Status"],
             project=(raw.get("Labels") or {}).get(COMPOSE_PROJECT_LABEL),
             ports=_published_ports(raw.get("Ports") or []),
-            labels=raw.get("Labels") or {},
+            labels={} if port_label is None else {k: v for k, v in (raw.get("Labels") or {}).items() if k == port_label},
             created=raw["Created"],
             network_mode=raw["HostConfig"]["NetworkMode"],
         )

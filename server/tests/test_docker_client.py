@@ -116,6 +116,16 @@ def test_ports_collapse_ipv6_duplicates_and_skip_unpublished(serve_docker):
     ]
 
 
-def test_labels_are_kept(serve_docker):
-    socket_path, _ = serve_docker()
-    assert list_containers(socket_path)[0].labels["com.docker.compose.project"] == "demo"
+
+
+def test_port_without_ip_is_kept_and_only_the_port_label_is_retained(serve_docker):
+    sample = json.loads(SAMPLE.read_text())
+    sample[0]["Ports"] = [{"PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"}]
+    sample[0]["Labels"] = {"app.ports": "3000", "secret.token": "hunter2", "com.docker.compose.project": "demo"}
+    socket_path, _ = serve_docker(body=json.dumps(sample).encode())
+    web = list_containers(socket_path, port_label="app.ports")[0]
+    assert web.ports[0].ip == ""
+    assert web.labels == {"app.ports": "3000"}
+    assert web.project == "demo"
+    assert "labels" not in web.model_dump()
+    assert list_containers(socket_path)[0].labels == {}

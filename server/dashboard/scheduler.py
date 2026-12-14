@@ -63,6 +63,7 @@ async def run_scheduler(
         now = time.time()
         await asyncio.to_thread(store.downsample, now)
         await asyncio.to_thread(store.alerts_prune, now)
+        await asyncio.to_thread(store.container_events_prune, now)
 
     def evaluate_alerts(now: float) -> None:
         external = []

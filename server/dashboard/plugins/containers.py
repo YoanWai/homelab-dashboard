@@ -1,6 +1,7 @@
 import errno
 import logging
 import re
+import time
 from pathlib import Path
 
 from dashboard.docker_client import ContainerInfo, DockerUnavailable, list_containers
@@ -17,9 +18,10 @@ DESCRIPTIONS_REREAD_SECONDS = 60
 DESCRIPTIONS_MAX_BYTES = 64 * 1024
 DESCRIPTION_CHARS = 160
 RESTART_MARGIN_SECONDS = 2
-STOPPED_STATES = ("exited", "dead")
+STOPPED_STATES = ("exited", "dead", "restarting")
 IDLE_STATES = ("created", "exited", "dead", "restarting")
-EXIT_CODE = re.compile(r"^Exited \((-?\d+)\)")
+EXIT_CODE = re.compile(r"^(?:Exited|Restarting) \((-?\d+)\)")
+MAX_EXTRA_PORTS = 20
 YOUNG_UPTIME = re.compile(r"^Up (?:Less than a second|(\d+) seconds?)(?: |$)")
 
 Sample = tuple[float, int, tuple[int, int] | None]
@@ -77,7 +79,8 @@ def _parse_extra_ports(value: str, container_name: str, label: str, warned: set[
     for part in value.split(","):
         part = part.strip()
         if part.isascii() and part.isdigit() and 0 < int(part) <= 65535:
-            ports.append(int(part))
+            if int(part) not in ports and len(ports) < MAX_EXTRA_PORTS:
+                ports.append(int(part))
         elif part and container_id not in warned:
             warned.add(container_id)
             logger.warning("label %s of container %s has an invalid port %r, skipped", label, container_name, part)
@@ -153,7 +156,8 @@ class ContainersPlugin:
 
     def collect(self, now: float) -> list[Point]:
         try:
-            containers = list_containers(self.socket_path)
+            containers = list_containers(self.socket_path, port_label=self.port_label)
+            observed_at = time.time()
         except DockerUnavailable as error:
             self._record_availability(False, str(error))
             self._snapshot = {"available": False, "error": str(error), "error_kind": "docker_unavailable", "containers": []}
@@ -161,7 +165,7 @@ class ContainersPlugin:
         self._record_availability(True)
         try:
             points = self._collect_running(containers, now)
-            self._record_events(containers, now)
+            self._record_events(containers, now, observed_at)
             return points
         except Exception as error:
             self._snapshot = {
@@ -209,14 +213,14 @@ class ContainersPlugin:
             return []
         return _parse_extra_ports(value, container.name, self.port_label, self._warned_label, container.id)
 
-    def _record_events(self, containers: list[ContainerInfo], now: float) -> None:
+    def _record_events(self, containers: list[ContainerInfo], now: float, observed_at: float) -> None:
         current = {container.id: container for container in containers}
         if self._last_seen is not None and self.store is not None:
             previous_now, previous = self._last_seen
-            events = self._diff(previous, current, now - previous_now)
+            events = self._diff(previous, current, observed_at - previous_now)
             if events:
                 self.store.container_events_add([{**event, "ts": now} for event in events], now)
-        self._last_seen = (now, current)
+        self._last_seen = (observed_at, current)
 
     @staticmethod
     def _diff(previous: dict[str, ContainerInfo], current: dict[str, ContainerInfo], elapsed: float) -> list[dict]:
