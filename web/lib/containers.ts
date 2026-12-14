@@ -14,6 +14,22 @@ export type ContainerRow = {
   memory_bytes: number | null;
   rx_bytes_per_s: number | null;
   tx_bytes_per_s: number | null;
+  ports: PortBinding[];
+  extra_ports: number[];
+  description: string | null;
+  project_description: string | null;
+};
+
+export type PortBinding = { private: number; public: number; ip: string; type: string };
+
+export type ContainerEventKind = "created" | "started" | "stopped" | "restarted" | "removed";
+
+export type ContainerEvent = {
+  ts: number;
+  container_id: string;
+  name: string;
+  event: ContainerEventKind;
+  exit_code: number | null;
 };
 
 export type ContainersSnapshot = {
@@ -166,4 +182,41 @@ export function projectColors(rows: ContainerRow[]): Map<string | null, string> 
   const colors = new Map<string | null, string>([[null, PALETTE.mist]]);
   projects.forEach((project, index) => colors.set(project, PROJECT_COLORS[index % PROJECT_COLORS.length]));
   return colors;
+}
+
+const ANY_ADDRESS = new Set(["0.0.0.0", "::"]);
+const LOOPBACK_ADDRESS = /^(127\.\d+\.\d+\.\d+|::1)$/;
+
+export function isLoopbackHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "[::1]" || LOOPBACK_ADDRESS.test(hostname);
+}
+
+export function portHref(port: PortBinding, pageHostname: string): string | null {
+  if (port.type !== "tcp") return null;
+  const reachable = ANY_ADDRESS.has(port.ip) || (LOOPBACK_ADDRESS.test(port.ip) && isLoopbackHost(pageHostname));
+  return reachable ? `http://${pageHostname}:${port.public}` : null;
+}
+
+export function memoryTotal(rows: ContainerRow[], memoryOf: (row: ContainerRow) => number | undefined): number | undefined {
+  const known = rows.filter(isRunning).map(memoryOf).filter((value) => value !== undefined);
+  return known.length === 0 ? undefined : known.reduce((sum, value) => sum + value, 0);
+}
+
+const EVENT_LABEL: Record<ContainerEventKind, string> = {
+  created: "Created",
+  started: "Started",
+  stopped: "Stopped",
+  restarted: "Restarted",
+  removed: "Removed",
+};
+
+export function eventView(change: ContainerEvent): { label: string; tone: StateTone; exit: { text: string; failed: boolean } | null } {
+  const exit = change.exit_code === null ? null : { text: `exit ${change.exit_code}`, failed: change.exit_code !== 0 };
+  const tone: StateTone =
+    exit?.failed ? "alarm" : change.event === "started" ? "running" : change.event === "restarted" ? "warning" : "stopped";
+  return { label: EVENT_LABEL[change.event], tone, exit };
+}
+
+export function timelineOffset(timestamp: number, nowSeconds: number, windowSeconds: number): number {
+  return Math.min(1, Math.max(0, 1 - (nowSeconds - timestamp) / windowSeconds));
 }

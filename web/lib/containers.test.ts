@@ -1,9 +1,13 @@
 import { expect, test } from "vitest";
 import {
   containerSeries,
+  eventView,
   formatUptime,
   groupContainers,
+  isLoopbackHost,
+  memoryTotal,
   parseContainerSeries,
+  portHref,
   pruneContainerSeries,
   retainPresent,
   seriesWindowSeconds,
@@ -13,7 +17,10 @@ import {
   unavailableHeadline,
   sparklinePath,
   stateTone,
+  timelineOffset,
+  type ContainerEvent,
   type ContainerRow,
+  type PortBinding,
 } from "./containers";
 
 function row(name: string, overrides: Partial<ContainerRow> = {}): ContainerRow {
@@ -30,6 +37,10 @@ function row(name: string, overrides: Partial<ContainerRow> = {}): ContainerRow 
     memory_bytes: null,
     rx_bytes_per_s: null,
     tx_bytes_per_s: null,
+    ports: [],
+    extra_ports: [],
+    description: null,
+    project_description: null,
     ...overrides,
   };
 }
@@ -153,4 +164,62 @@ test("names the failure: Docker unreachable only for a Docker error", () => {
     "Container metrics failed: ValueError: bad",
   );
   expect(unavailableHeadline({ ...down, error: "not collected yet", error_kind: null })).toBe("Waiting for the first container reading");
+});
+
+const port = (ip: string, overrides: Partial<PortBinding> = {}): PortBinding => ({ private: 80, public: 8080, ip, type: "tcp", ...overrides });
+
+test("links ports published on every interface to the page host", () => {
+  expect(portHref(port("0.0.0.0"), "homelab.lan")).toBe("http://homelab.lan:8080");
+  expect(portHref(port("::"), "192.168.1.20")).toBe("http://192.168.1.20:8080");
+  expect(portHref(port("0.0.0.0"), "[fd00::1]")).toBe("http://[fd00::1]:8080");
+});
+
+test("links loopback ports only when the page itself is on loopback", () => {
+  expect(portHref(port("127.0.0.1"), "homelab.lan")).toBeNull();
+  expect(portHref(port("127.0.0.1"), "localhost")).toBe("http://localhost:8080");
+  expect(portHref(port("::1"), "127.0.0.1")).toBe("http://127.0.0.1:8080");
+  expect(portHref(port("127.0.0.1"), "[::1]")).toBe("http://[::1]:8080");
+});
+
+test("never links udp ports or ports bound to one specific address", () => {
+  expect(portHref(port("0.0.0.0", { type: "udp" }), "homelab.lan")).toBeNull();
+  expect(portHref(port("192.168.1.20"), "192.168.1.20")).toBeNull();
+});
+
+test("knows loopback host names", () => {
+  expect(["localhost", "127.0.0.1", "127.8.0.3", "[::1]"].map(isLoopbackHost)).toEqual([true, true, true, true]);
+  expect(["homelab.lan", "10.0.0.1", "127.example.com", "localhost.evil.com"].map(isLoopbackHost)).toEqual([false, false, false, false]);
+});
+
+test("sums project memory from running rows and says nothing when none is known", () => {
+  const rows = [row("a", { memory_bytes: 100 }), row("b", { memory_bytes: 50 }), row("c", { state: "exited", memory_bytes: 999 })];
+  expect(memoryTotal(rows, (item) => item.memory_bytes ?? undefined)).toBe(150);
+  expect(memoryTotal(rows, (item) => (item.name === "a" ? 400 : item.memory_bytes ?? undefined))).toBe(450);
+  expect(memoryTotal([row("d")], () => undefined)).toBeUndefined();
+});
+
+const event = (overrides: Partial<ContainerEvent>): ContainerEvent => ({
+  ts: 1000,
+  container_id: "id",
+  name: "web",
+  event: "started",
+  exit_code: null,
+  ...overrides,
+});
+
+test("words each change and highlights failed exits", () => {
+  expect(eventView(event({ event: "started" }))).toEqual({ label: "Started", tone: "running", exit: null });
+  expect(eventView(event({ event: "stopped", exit_code: 0 }))).toEqual({ label: "Stopped", tone: "stopped", exit: { text: "exit 0", failed: false } });
+  expect(eventView(event({ event: "stopped", exit_code: 137 }))).toEqual({ label: "Stopped", tone: "alarm", exit: { text: "exit 137", failed: true } });
+  expect(eventView(event({ event: "stopped" }))).toEqual({ label: "Stopped", tone: "stopped", exit: null });
+  expect(eventView(event({ event: "restarted" })).tone).toBe("warning");
+  expect(eventView(event({ event: "removed" })).label).toBe("Removed");
+  expect(eventView(event({ event: "created" })).label).toBe("Created");
+});
+
+test("places a change on the 24 hour track, newest at the right edge, clamped", () => {
+  expect(timelineOffset(1000, 1000, 86400)).toBe(1);
+  expect(timelineOffset(1000 - 43200, 1000, 86400)).toBe(0.5);
+  expect(timelineOffset(1000 - 99999, 1000, 86400)).toBe(0);
+  expect(timelineOffset(1010, 1000, 86400)).toBe(1);
 });

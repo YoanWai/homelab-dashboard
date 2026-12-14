@@ -1,11 +1,14 @@
 "use client";
 
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ContainerTimeline } from "@/components/container-timeline";
 import { StripChart, type StripLine } from "@/components/strip-chart";
 import {
   containerSeries,
   groupContainers,
   isRunning,
+  memoryTotal,
+  portHref,
   sharedNetworkLabel,
   sparklinePath,
   SPARKLINE_SECONDS,
@@ -13,6 +16,7 @@ import {
   unavailableHeadline,
   type ContainerRow,
   type ContainersSnapshot,
+  type PortBinding,
   type SortKey,
   type StateTone,
 } from "@/lib/containers";
@@ -33,6 +37,65 @@ const TONE_CLASSES: Record<StateTone, string> = {
   stopped: "text-dim",
 };
 const formatShortRate = (value: number) => formatBytesPerSecond(value).replace(/\.0 /, " ");
+const ignoreHostnameChanges = () => () => {};
+
+function usePageHostname(): string | null {
+  return useSyncExternalStore(ignoreHostnameChanges, () => window.location.hostname, () => null);
+}
+
+function PortChip({ port, hostname }: { port: PortBinding; hostname: string | null }) {
+  const href = hostname === null ? null : portHref(port, hostname);
+  const label = (
+    <>
+      {port.public}
+      {port.private !== port.public && (
+        <>
+          <span aria-hidden> → </span>
+          <span className="sr-only"> to </span>
+          {port.private}
+        </>
+      )}
+      {port.type !== "tcp" && <span className="text-dim">/{port.type}</span>}
+    </>
+  );
+  if (href === null) {
+    return (
+      <span className="port-chip" title={`Published on ${port.ip}`}>
+        {label}
+      </span>
+    );
+  }
+  return (
+    <a className="port-chip" data-link href={href} target="_blank" rel="noopener noreferrer" title={`Open ${href}`}>
+      {label}
+      <svg viewBox="0 0 12 12" className="size-2.5" aria-hidden>
+        <path d="M4.5 2.5h5v5M9.5 2.5l-7 7" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <span className="sr-only">, opens in a new tab</span>
+    </a>
+  );
+}
+
+function PortChips({ row }: { row: ContainerRow }) {
+  const hostname = usePageHostname();
+  if (row.ports.length === 0 && row.extra_ports.length === 0) return null;
+  return (
+    <ul className="flex flex-wrap gap-1.5 pb-3 pl-[2.125rem] pr-2" aria-label={`Ports of ${row.name}`}>
+      {row.ports.map((port) => (
+        <li key={`${port.public}-${port.private}-${port.type}`}>
+          <PortChip port={port} hostname={hostname} />
+        </li>
+      ))}
+      {row.extra_ports.map((port) => (
+        <li key={`extra-${port}`}>
+          <span className="port-chip" data-extra title="Port from the container label">
+            {port}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function recentPoints(data: SeriesData, name: string) {
   const points = data[name] ?? [];
@@ -204,6 +267,9 @@ function ContainerItem({
         <span className={`state-dot [grid-area:dot] ${TONE_CLASSES[tone]}`} data-tone={tone} aria-hidden />
         <span className="flex min-w-0 flex-col [grid-area:name]">
           <span className="truncate font-medium text-mist">{row.name}</span>
+          {row.description && row.description !== row.project_description && (
+            <span className="truncate text-xs text-mist/70">{row.description}</span>
+          )}
           <span className="flex min-w-0 gap-3 text-xs text-dim">
             <span className="truncate">{row.image}</span>
             <span className={`shrink-0 ${tone === "alarm" ? "text-rose" : ""}`}>{row.status}</span>
@@ -232,6 +298,7 @@ function ContainerItem({
         </svg>
         <span className="sr-only">{expanded ? "Hide charts" : "Show charts"}</span>
       </button>
+      <PortChips row={row} />
       {expanded && (
         <div id={panelId}>
           <ContainerCharts name={row.name} networkLabel={networkLabel} data={data} windowSeconds={windowSeconds} />
@@ -263,6 +330,7 @@ export function ContainersSection({
     const series = containerSeries(row.name);
     return isRunning(row) ? latestValue(data[key === "cpu" ? series.cpu : series.memory]) : undefined;
   });
+  const liveMemory = (row: ContainerRow) => latestValue(data[containerSeries(row.name).memory]) ?? row.memory_bytes ?? undefined;
   const runningCount = snapshot.containers.filter(isRunning).length;
   const stoppedCount = snapshot.containers.length - runningCount;
 
@@ -331,13 +399,23 @@ export function ContainersSection({
           {groups.map((group) => {
             const color = colors.get(group.project) ?? PALETTE.mist;
             const headingId = `project-${group.project ?? "standalone"}`;
+            const projectMemory = memoryTotal(group.rows, liveMemory);
+            const projectDescription = group.rows[0].project_description;
             return (
               <div key={group.project ?? ""} role="group" aria-labelledby={headingId}>
                 <h3 id={headingId} className="flex items-center gap-2.5 px-2 pb-1 text-sm font-medium" style={{ color }}>
                   <span className="size-2 rotate-45 rounded-[2px]" style={{ background: color, boxShadow: `0 0 8px ${color}` }} aria-hidden />
                   {group.project ?? "Not in a compose project"}
                   <span className="text-xs font-normal text-dim tabular-nums">{group.rows.length}</span>
+                  {projectMemory !== undefined && (
+                    <span className="ml-auto text-xs font-normal text-dim tabular-nums">
+                      <span className="text-ember/90">{formatBytes(projectMemory)}</span> memory
+                    </span>
+                  )}
                 </h3>
+                {group.project !== null && projectDescription && (
+                  <p className="truncate px-2 pb-1 pl-[1.375rem] text-xs text-dim">{projectDescription}</p>
+                )}
                 <ul>
                   {group.rows.map((row) => (
                     <ContainerItem
@@ -355,6 +433,9 @@ export function ContainersSection({
           })}
         </div>
       )}
+      <div className="pt-8">
+        <ContainerTimeline />
+      </div>
     </section>
   );
 }

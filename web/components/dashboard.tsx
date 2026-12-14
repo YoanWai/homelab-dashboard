@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertBadge, AlertsPanel } from "@/components/alerts";
 import { ContainersSection, containerRowId } from "@/components/containers";
+import { CustomCardsSection } from "@/components/custom-cards";
 import { ChecksCard, HeartbeatsCard } from "@/components/heartbeats";
 import { Orrery, type Satellite } from "@/components/orrery";
 import { Readouts } from "@/components/readouts";
@@ -16,6 +17,7 @@ import {
   type ContainersSnapshot,
 } from "@/lib/containers";
 import type { AlertsSnapshot, ChecksSnapshot, Heartbeat } from "@/lib/alerts";
+import type { CustomCardsSnapshot } from "@/lib/custom-cards";
 import { formatBytes, formatBytesPerSecond, formatLoad, formatPercent } from "@/lib/format";
 import { useTweened } from "@/lib/motion";
 import { PALETTE } from "@/lib/palette";
@@ -126,6 +128,7 @@ export function Dashboard({
   const alerts = usePolled<AlertsSnapshot>("/api/alerts", STATUS_POLL_MILLISECONDS, "Could not refresh alerts. Showing the last known state.");
   const heartbeats = usePolled<Heartbeat[]>("/api/heartbeats", STATUS_POLL_MILLISECONDS, "Could not refresh heartbeats. Showing the last known state.");
   const checks = usePolled<ChecksSnapshot>("/api/checks", STATUS_POLL_MILLISECONDS, "Could not refresh host checks. Showing the last known results.");
+  const customCards = usePolled<CustomCardsSnapshot>("/api/custom-cards", STATUS_POLL_MILLISECONDS, "Could not refresh cards. Showing the last known cards.");
   const hasHeartbeats = (heartbeats.data?.length ?? 0) > 0;
   const hasChecks = checks.data?.configured === true;
   const { snapshot, refreshError } = useContainers(initialContainers);
@@ -243,6 +246,12 @@ export function Dashboard({
               {checks.data && hasChecks && <ChecksCard snapshot={checks.data} error={checks.error} />}
             </div>
           )}
+        </div>
+      )}
+
+      {customCards.data?.configured && (
+        <div className="intro-rise [animation-delay:620ms]">
+          <CustomCardsSection snapshot={customCards.data} error={customCards.error} />
         </div>
       )}
 
