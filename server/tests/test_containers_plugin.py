@@ -3,6 +3,7 @@ import json
 import logging
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -275,20 +276,19 @@ def store(tmp_path):
     return Store(tmp_path / "events.db")
 
 
-CLOCK = {"now": 0.0}
-
-
 @pytest.fixture(autouse=True)
 def clock(monkeypatch):
-    monkeypatch.setattr("dashboard.plugins.containers.time.time", lambda: CLOCK["now"])
+    state = {"now": 0.0}
+    monkeypatch.setattr("dashboard.plugins.containers.time", SimpleNamespace(time=lambda: state["now"]))
+    return state
 
 
-def eventful_plugin(host_root, store, **options):
+def eventful_plugin(host_root, store, clock, **options):
     plugin = ContainersPlugin(Path("/unused.sock"), host_root / "cgroup", host_root / "proc", store=store, **options)
     collect = plugin.collect
 
     def collect_on_the_tick(now):
-        CLOCK["now"] = now
+        clock["now"] = now
         return collect(now)
 
     plugin.collect = collect_on_the_tick
@@ -305,15 +305,15 @@ def replace_container(docker, name, **changes):
     ]
 
 
-def test_first_snapshot_records_no_events_and_unchanged_polls_stay_quiet(host_root, docker, store):
-    plugin = eventful_plugin(host_root, store)
+def test_first_snapshot_records_no_events_and_unchanged_polls_stay_quiet(host_root, docker, store, clock):
+    plugin = eventful_plugin(host_root, store, clock)
     plugin.collect(1000.0)
     plugin.collect(1010.0)
     assert events_of(store) == []
 
 
-def test_state_transitions_and_removal_are_recorded(host_root, docker, store):
-    plugin = eventful_plugin(host_root, store)
+def test_state_transitions_and_removal_are_recorded(host_root, docker, store, clock):
+    plugin = eventful_plugin(host_root, store, clock)
     plugin.collect(1000.0)
     replace_container(docker, "demo.db", state="exited", status="Exited (137) 2 seconds ago")
     plugin.collect(1010.0)
@@ -329,8 +329,8 @@ def test_state_transitions_and_removal_are_recorded(host_root, docker, store):
     ]
 
 
-def test_new_running_container_is_created_then_started_and_new_exited_only_created(host_root, docker, store):
-    plugin = eventful_plugin(host_root, store)
+def test_new_running_container_is_created_then_started_and_new_exited_only_created(host_root, docker, store, clock):
+    plugin = eventful_plugin(host_root, store, clock)
     plugin.collect(1000.0)
     template = docker["containers"][0]
     docker["containers"] = docker["containers"] + [
@@ -345,8 +345,8 @@ def test_new_running_container_is_created_then_started_and_new_exited_only_creat
     ]
 
 
-def test_restart_between_polls_is_detected_from_young_uptime(host_root, docker, store):
-    plugin = eventful_plugin(host_root, store)
+def test_restart_between_polls_is_detected_from_young_uptime(host_root, docker, store, clock):
+    plugin = eventful_plugin(host_root, store, clock)
     plugin.collect(1000.0)
     replace_container(docker, "demo-web.1", status="Up 3 seconds")
     plugin.collect(1010.0)
@@ -355,27 +355,27 @@ def test_restart_between_polls_is_detected_from_young_uptime(host_root, docker, 
     assert events_of(store) == [("demo-web.1", "restarted", None)]
 
 
-def test_recreated_container_with_same_name_is_removed_and_created(host_root, docker, store):
-    plugin = eventful_plugin(host_root, store)
+def test_recreated_container_with_same_name_is_removed_and_created(host_root, docker, store, clock):
+    plugin = eventful_plugin(host_root, store, clock)
     plugin.collect(1000.0)
     replace_container(docker, "demo.db", id="c" * 64, status="Up 2 seconds")
     plugin.collect(1010.0)
     assert sorted(events_of(store)) == [("demo.db", "created", None), ("demo.db", "removed", None), ("demo.db", "started", None)]
 
 
-def test_restart_of_dashboard_does_not_duplicate_or_invent_events(host_root, docker, store):
-    first = eventful_plugin(host_root, store)
+def test_restart_of_dashboard_does_not_duplicate_or_invent_events(host_root, docker, store, clock):
+    first = eventful_plugin(host_root, store, clock)
     first.collect(1000.0)
     replace_container(docker, "demo.db", state="exited", status="Exited (1) 1 second ago")
     first.collect(1010.0)
-    restarted = eventful_plugin(host_root, store)
+    restarted = eventful_plugin(host_root, store, clock)
     restarted.collect(1020.0)
     restarted.collect(1030.0)
     assert events_of(store) == [("demo.db", "stopped", 1)]
 
 
-def test_docker_outage_keeps_previous_state_and_records_nothing(host_root, docker, store):
-    plugin = eventful_plugin(host_root, store)
+def test_docker_outage_keeps_previous_state_and_records_nothing(host_root, docker, store, clock):
+    plugin = eventful_plugin(host_root, store, clock)
     plugin.collect(1000.0)
     docker["down"] = True
     plugin.collect(1010.0)
@@ -384,8 +384,8 @@ def test_docker_outage_keeps_previous_state_and_records_nothing(host_root, docke
     assert events_of(store) == []
 
 
-def test_churn_stays_bounded(host_root, docker, store):
-    plugin = eventful_plugin(host_root, store)
+def test_churn_stays_bounded(host_root, docker, store, clock):
+    plugin = eventful_plugin(host_root, store, clock)
     plugin.collect(0.0)
     template = docker["containers"][0]
     base = list(docker["containers"])
@@ -398,7 +398,7 @@ def test_churn_stays_bounded(host_root, docker, store):
     assert len(store.container_events_since(0, 5000)) <= 2000 + 3 * 60
 
 
-def test_ports_extra_ports_and_descriptions_in_snapshot(host_root, docker, store, tmp_path, caplog):
+def test_ports_extra_ports_and_descriptions_in_snapshot(host_root, docker, store, tmp_path, caplog, clock):
     caplog.set_level(logging.WARNING, logger="dashboard.plugins.containers")
     descriptions = tmp_path / "descriptions.txt"
     descriptions.write_text("# comment\n\ndemo   the demo stack\ndemo.db\tmain database\n")
@@ -408,7 +408,7 @@ def test_ports_extra_ports_and_descriptions_in_snapshot(host_root, docker, store
         ports=[PortBinding(private=80, public=8080, ip="0.0.0.0", type="tcp")],
         labels={"com.docker.compose.project": "demo", "app.ports": "3000, 3001,x,70000,"},
     )
-    plugin = eventful_plugin(host_root, store, port_label="app.ports", descriptions_file=descriptions)
+    plugin = eventful_plugin(host_root, store, clock, port_label="app.ports", descriptions_file=descriptions)
     for now in (1000.0, 1010.0):
         plugin.collect(now)
     by_name = snapshot_by_name(plugin)
@@ -425,11 +425,11 @@ def test_ports_extra_ports_and_descriptions_in_snapshot(host_root, docker, store
     assert "demo-web.1" in warning.getMessage()
 
 
-def test_descriptions_reread_at_most_every_minute_and_bad_file_keeps_last_good(host_root, docker, store, tmp_path, caplog):
+def test_descriptions_reread_at_most_every_minute_and_bad_file_keeps_last_good(host_root, docker, store, tmp_path, caplog, clock):
     caplog.set_level(logging.WARNING, logger="dashboard.plugins.containers")
     descriptions = tmp_path / "descriptions.txt"
     descriptions.write_text("demo.db first\n")
-    plugin = eventful_plugin(host_root, store, descriptions_file=descriptions)
+    plugin = eventful_plugin(host_root, store, clock, descriptions_file=descriptions)
     plugin.collect(1000.0)
     descriptions.write_text("demo.db second\n")
     plugin.collect(1030.0)
@@ -452,10 +452,9 @@ def test_build_plugins_passes_container_settings(make_settings, tmp_path, store)
     assert built.store is store
 
 
-def test_slow_docker_answer_does_not_fake_a_restart(host_root, docker, store, monkeypatch):
-    clock = {"now": 1009.0}
-    monkeypatch.setattr("dashboard.plugins.containers.time.time", lambda: clock["now"])
-    plugin = eventful_plugin(host_root, store)
+def test_slow_docker_answer_does_not_fake_a_restart(host_root, docker, store, clock):
+    plugin = ContainersPlugin(Path("/unused.sock"), host_root / "cgroup", host_root / "proc", store=store)
+    clock["now"] = 1009.0
     plugin.collect(1000.0)
     replace_container(docker, "demo-web.1", status="Up 4 seconds")
     clock["now"] = 1010.0
@@ -467,19 +466,18 @@ def test_slow_docker_answer_does_not_fake_a_restart(host_root, docker, store, mo
     ("status", "restarted"),
     [("Up Less than a second", True), ("Up 3 seconds (healthy)", True), ("Up About a minute", False), ("Up 30 seconds", False)],
 )
-def test_restart_heuristic_by_status_text(host_root, docker, store, monkeypatch, status, restarted):
-    monkeypatch.setattr("dashboard.plugins.containers.time.time", lambda: 1030.0)
-    plugin = eventful_plugin(host_root, store)
-    monkeypatch.setattr("dashboard.plugins.containers.time.time", lambda: 1000.0)
+def test_restart_heuristic_by_status_text(host_root, docker, store, clock, status, restarted):
+    plugin = eventful_plugin(host_root, store, clock)
+    clock["now"] = 1000.0
     plugin.collect(1000.0)
-    monkeypatch.setattr("dashboard.plugins.containers.time.time", lambda: 1030.0)
+    clock["now"] = 1030.0
     replace_container(docker, "demo-web.1", status=status)
     plugin.collect(1030.0)
     assert (("demo-web.1", "restarted", None) in events_of(store)) is restarted
 
 
-def test_crash_loop_records_stopped_with_exit_code_each_cycle(host_root, docker, store):
-    plugin = eventful_plugin(host_root, store)
+def test_crash_loop_records_stopped_with_exit_code_each_cycle(host_root, docker, store, clock):
+    plugin = eventful_plugin(host_root, store, clock)
     plugin.collect(1000.0)
     cycle = [
         ("restarting", "Restarting (1) 2 seconds ago"),
@@ -498,17 +496,17 @@ def test_crash_loop_records_stopped_with_exit_code_each_cycle(host_root, docker,
     ]
 
 
-def test_label_ports_are_deduped_and_capped(host_root, docker, store):
+def test_label_ports_are_deduped_and_capped(host_root, docker, store, clock):
     many = ",".join(str(3000 + n) for n in range(30))
     replace_container(docker, "demo-web.1", labels={"app.ports": f"3000,3000,{many}"})
-    plugin = eventful_plugin(host_root, store, port_label="app.ports")
+    plugin = eventful_plugin(host_root, store, clock, port_label="app.ports")
     plugin.collect(1000.0)
     ports = snapshot_by_name(plugin)["demo-web.1"]["extra_ports"]
     assert ports == list(range(3000, 3020))
 
 
-def test_event_store_failure_keeps_snapshot_and_points(host_root, docker, store, monkeypatch, caplog):
-    plugin = eventful_plugin(host_root, store)
+def test_event_store_failure_keeps_snapshot_and_points(host_root, docker, store, monkeypatch, caplog, clock):
+    plugin = eventful_plugin(host_root, store, clock)
     plugin.collect(1000.0)
     replace_container(docker, "demo.db", state="exited", status="Exited (1) 1 second ago")
 

@@ -116,8 +116,6 @@ def test_ports_collapse_ipv6_duplicates_and_skip_unpublished(serve_docker):
     ]
 
 
-
-
 def test_port_without_ip_is_kept_and_only_the_port_label_is_retained(serve_docker):
     sample = json.loads(SAMPLE.read_text())
     sample[0]["Ports"] = [{"PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"}]
