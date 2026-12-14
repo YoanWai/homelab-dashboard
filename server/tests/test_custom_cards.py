@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -171,7 +172,7 @@ def test_only_json_regular_files_are_considered(plugin, tmp_path):
     os.mkfifo(fifo)
     result = plugin.status(NOW)
     assert result["cards"] == []
-    assert {e["file"]: e["error"] for e in result["errors"]} == {"dir.json": "IsADirectoryError", "pipe.json": "NotRegularFile"}
+    assert {e["file"]: e["error"] for e in result["errors"]} == {"dir.json": "NotRegularFile", "pipe.json": "NotRegularFile"}
 
 
 def test_missing_directory_is_reported(tmp_path):
@@ -241,8 +242,6 @@ def test_api_unconfigured(tmp_path):
 def test_api_configured_returns_cards_and_errors(tmp_path):
     directory = tmp_path / "cards"
     directory.mkdir()
-    import time
-
     write(directory, "a.json", card(generated_at=time.time()))
     write(directory, "bad.json", "{")
     settings = Settings(host="h", db_path=tmp_path / "d.db", cards_dir=directory)
@@ -251,3 +250,53 @@ def test_api_configured_returns_cards_and_errors(tmp_path):
     assert body["configured"] is True
     assert [c["file"] for c in body["cards"]] == ["a.json"]
     assert body["errors"] == [{"file": "bad.json", "error": "JSONDecodeError"}]
+
+
+def open_descriptor_count():
+    return len(os.listdir("/dev/fd"))
+
+
+def test_repeated_reads_of_a_directory_do_not_leak_descriptors(tmp_path):
+    (tmp_path / "dir.json").mkdir()
+    plugin = CustomCardsPlugin(tmp_path)
+    plugin.status(NOW)
+    before = open_descriptor_count()
+    for step in range(1, 51):
+        plugin.status(NOW + step * 20)
+    assert open_descriptor_count() == before
+
+
+def test_item_warning_repeats_after_the_file_is_deleted_and_returns(plugin, tmp_path, caplog):
+    bad = card([{"name": 1, "status": "ok"}])
+    write(tmp_path, "a.json", bad)
+    with caplog.at_level(logging.WARNING):
+        plugin.status(NOW)
+        (tmp_path / "a.json").unlink()
+        plugin.status(NOW + 16)
+        write(tmp_path, "a.json", bad)
+        plugin.status(NOW + 32)
+    assert len([r for r in caplog.records if "item 0" in r.getMessage()]) == 2
+
+
+def test_item_warning_repeats_after_the_item_becomes_valid_then_invalid(plugin, tmp_path, caplog):
+    with caplog.at_level(logging.WARNING):
+        write(tmp_path, "a.json", card([{"name": 1, "status": "ok"}]))
+        plugin.status(NOW)
+        write(tmp_path, "a.json", card([{"name": "fixed", "status": "ok"}]))
+        plugin.status(NOW + 16)
+        write(tmp_path, "a.json", card([{"name": 1, "status": "ok"}]))
+        plugin.status(NOW + 32)
+    assert len([r for r in caplog.records if "item 0" in r.getMessage()]) == 2
+
+
+def test_directory_scan_failure_keeps_old_cards_and_reports_dot(tmp_path):
+    directory = tmp_path / "cards"
+    directory.mkdir()
+    write(directory, "a.json", card())
+    plugin = CustomCardsPlugin(directory)
+    plugin.status(NOW)
+    (directory / "a.json").unlink()
+    directory.rmdir()
+    result = plugin.status(NOW + 16)
+    assert [c["file"] for c in result["cards"]] == ["a.json"]
+    assert result["errors"] == [{"file": ".", "error": "FileNotFoundError"}]

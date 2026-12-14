@@ -19,9 +19,14 @@ def clean_text(text: str, limit: int) -> str:
 
 def read_regular_file(path, max_bytes: int) -> bytes:
     descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
-    with os.fdopen(descriptor, "rb") as handle:
+    try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
             raise FileContentError("NotRegularFile")
+        handle = os.fdopen(descriptor, "rb")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    with handle:
         raw = handle.read(max_bytes + 1)
     if len(raw) > max_bytes:
         raise FileContentError("FileTooLarge")

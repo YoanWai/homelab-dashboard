@@ -28,7 +28,7 @@ class CustomCardsPlugin:
         self._cards: dict[str, dict] = {}
         self._errors: dict[str, str] = {}
         self._logged_errors: dict[str, str] = {}
-        self._warned_items: set[tuple[str, int]] = set()
+        self._warned_items: dict[str, set[int]] = {}
         self._lock = threading.Lock()
 
     def status(self, now: float) -> dict:
@@ -56,6 +56,7 @@ class CustomCardsPlugin:
         names = names[:MAX_FILES]
         for gone in set(self._cards) - set(names):
             del self._cards[gone]
+            self._warned_items.pop(gone, None)
         for name in names:
             try:
                 self._cards[name] = self._parse_card(name, now)
@@ -103,13 +104,16 @@ class CustomCardsPlugin:
 
     def _valid_items(self, name: str, items: list) -> list[dict]:
         valid = []
+        invalid_indexes = set()
         for index, item in enumerate(items):
             parsed = self._parse_item(item)
             if parsed is not None:
                 valid.append(parsed)
-            elif (name, index) not in self._warned_items:
-                self._warned_items.add((name, index))
-                logger.warning("custom card %s: skipping invalid item %d", name, index)
+            else:
+                invalid_indexes.add(index)
+        for index in sorted(invalid_indexes - self._warned_items.get(name, set())):
+            logger.warning("custom card %s: skipping invalid item %d", name, index)
+        self._warned_items[name] = invalid_indexes
         return valid
 
     @staticmethod
