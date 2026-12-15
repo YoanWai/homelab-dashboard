@@ -18,7 +18,7 @@ CONTAINER_EVENT_PRUNE_INTERVAL_SECONDS = 3600
 CI_PRUNE_INTERVAL_SECONDS = 3600
 CI_MAX_ROWS = 20000
 CI_COLUMNS = (
-    "runner_id", "job_id", "run_id", "attempt", "job", "finished_at", "runner", "scope", "conclusion",
+    "job_id", "runner_key", "run_id", "attempt", "job", "finished_at", "runner_id", "runner", "scope", "conclusion",
     "duration_seconds", "repo", "workflow", "branch", "pr", "sha", "title", "url",
 )
 ALERT_COLUMNS = "id, key, severity, message, since, resolved_at, sent_fire, sent_resolve, fired_silent"
@@ -64,13 +64,15 @@ class Store:
             "id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, container_id TEXT NOT NULL, "
             "name TEXT NOT NULL, event TEXT NOT NULL, exit_code INTEGER)"
         )
+        if "runner_key" not in {row[1] for row in self._db.execute("PRAGMA table_info(ci_results)")}:
+            self._db.execute("DROP TABLE IF EXISTS ci_results")
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS ci_results("
-            "runner_id TEXT NOT NULL, job_id TEXT NOT NULL, run_id INTEGER NOT NULL, attempt INTEGER NOT NULL, "
+            "job_id TEXT NOT NULL, runner_key TEXT NOT NULL, runner_id TEXT NOT NULL, run_id INTEGER NOT NULL, attempt INTEGER NOT NULL, "
             "job TEXT NOT NULL, finished_at REAL NOT NULL, runner TEXT NOT NULL, scope TEXT NOT NULL, "
             "conclusion TEXT NOT NULL, duration_seconds REAL NOT NULL, repo TEXT NOT NULL, workflow TEXT NOT NULL, "
             "branch TEXT NOT NULL, pr INTEGER NOT NULL, sha TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, "
-            "PRIMARY KEY(runner_id, job_id, run_id, attempt, job, finished_at))"
+            "PRIMARY KEY(job_id, runner_key, run_id, attempt, job, finished_at))"
         )
         self._db.execute("CREATE INDEX IF NOT EXISTS ci_results_finished_at ON ci_results(finished_at)")
         self._db.execute("CREATE INDEX IF NOT EXISTS container_events_ts ON container_events(ts)")
@@ -165,9 +167,18 @@ class Store:
         ]
 
     def ci_results_add(self, results: list[dict], now: float, keep_seconds: float) -> None:
-        fresh = [result for result in results if result["finished_at"] >= now - keep_seconds]
+        fresh = [
+            {**result, "runner_key": "" if result["job_id"] else result["runner"]}
+            for result in results
+            if result["finished_at"] >= now - keep_seconds
+        ]
         if fresh:
             with self._lock, self._db:
+                self._db.executemany(
+                    "DELETE FROM ci_results WHERE conclusion = 'unknown' AND job_id = :job_id AND runner_key = :runner_key "
+                    "AND (job_id != '' OR (run_id = :run_id AND attempt = :attempt AND job = :job))",
+                    [result for result in fresh if result["conclusion"] != "unknown"],
+                )
                 self._db.executemany(
                     f"INSERT OR IGNORE INTO ci_results({', '.join(CI_COLUMNS)}) "
                     f"VALUES ({', '.join(':' + column for column in CI_COLUMNS)})",
@@ -191,7 +202,7 @@ class Store:
         query = f"SELECT {', '.join(CI_COLUMNS)} FROM ci_results WHERE finished_at >= ? ORDER BY finished_at DESC, rowid DESC"
         with self._lock:
             rows = self._db.execute(query + (" LIMIT ?" if limit else ""), (since, limit) if limit else (since,)).fetchall()
-        return [dict(zip(CI_COLUMNS, row)) for row in rows]
+        return [{column: value for column, value in zip(CI_COLUMNS, row) if column != "runner_key"} for row in rows]
 
     def heartbeat_token(self, name: str, new_token: str) -> str:
         with self._lock, self._db:

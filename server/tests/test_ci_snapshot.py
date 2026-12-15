@@ -22,8 +22,8 @@ from dashboard.storage import CI_MAX_ROWS, Store
 FIXTURES = Path(__file__).parent / "fixtures" / "ci"
 TAKEN_AT = datetime.fromisoformat("2026-11-23T17:42:07Z").timestamp()
 KEEP = 90 * 86400
-ACME_1 = "github/incus:runner-acme-1/zenbook-acme-1"
-GLOBEX_3 = "github/incus:runner-globex-3/zenbook-globex-3"
+ACME_1 = "github/incus:runner-acme-1/ci-runner-acme-1"
+GLOBEX_3 = "github/incus:runner-globex-3/ci-runner-globex-3"
 
 
 def fixture(name):
@@ -65,7 +65,7 @@ def test_diag_job_progress_comes_from_step_count_without_expected(snapshot_path)
     job = runner_by_id(CiSnapshotPlugin(snapshot_path).status(TAKEN_AT), GLOBEX_3)["job"]
     assert (job["steps_done"], job["steps_total"]) == (0, 6)
     assert job["expected_seconds"] is None
-    assert job["current_step"] == ""
+    assert job["current_step"] == "Set up job"
     assert job["elapsed_seconds"] == 12
 
 
@@ -144,7 +144,7 @@ def test_hostile_text_is_plain_bounded_and_urls_are_restricted(snapshot_path):
     job["title"] = "<script>alert(1)</script>\x1b[31m‮" + "x" * 5000
     job["branch"] = "feat/\n\r\t" + "b" * 5000
     job["name"] = "n" * 5000
-    job["steps"][0]["name"] = "\x00bad\x07 step " + "s" * 5000
+    job["steps"][0]["name"] = "\x00bad\x07\u202a\u2066\u2069 step " + "s" * 5000
     job["steps"] = job["steps"] * 100
     job["url"] = "javascript:alert(1)"
     document["runners"][1]["name"] = "r" * 5000
@@ -155,6 +155,7 @@ def test_hostile_text_is_plain_bounded_and_urls_are_restricted(snapshot_path):
     assert len(parsed["job"]) == 100 and parsed["url"] == ""
     assert len(parsed["steps"]) == 200
     assert parsed["steps"][0]["name"].startswith("bad step") and len(parsed["steps"][0]["name"]) == 100
+    assert not {"\u202e", "\u202a", "\u2066", "\u2069"} & set(parsed["title"] + parsed["steps"][0]["name"])
     assert "\x00" not in parsed["steps"][0]["name"] and "\x07" not in parsed["steps"][0]["name"]
 
 
@@ -200,19 +201,21 @@ def test_hostile_values_of_wrong_type_skip_entries_not_the_snapshot(snapshot_pat
 
 def test_result_fields_are_cleaned_and_conclusion_is_normalised(snapshot_path):
     document = fixture("busy.json")
-    only_in_recent = next(entry for entry in document["recent"] if entry["id"] == "zenbook-globex-2-164007")
+    only_in_recent = next(entry for entry in document["recent"] if entry["id"] == "ci-runner-globex-2-164007")
     only_in_recent["conclusion"] = "exploded"
     only_in_recent["url"] = "http://elsewhere.example/x"
     only_in_recent["title"] = "t\n" * 500
     publish(snapshot_path, document)
     plugin = CiSnapshotPlugin(snapshot_path)
     plugin.status(TAKEN_AT)
-    first = next(result for result in plugin.take_results(TAKEN_AT) if result["job_id"] == "zenbook-globex-2-164007")
+    first = next(result for result in plugin.take_results(TAKEN_AT) if result["job_id"] == "ci-runner-globex-2-164007")
     assert first["conclusion"] == "unknown" and first["url"] == "" and len(first["title"]) == 200
 
 
 def drain_into(plugin, store, now):
-    store.ci_results_add(plugin.take_results(now), now, KEEP)
+    results = plugin.take_results(now)
+    store.ci_results_add(results, now, KEEP)
+    plugin.confirm_recorded(results)
 
 
 def test_same_results_in_many_snapshots_are_stored_once(snapshot_path, tmp_path):
@@ -252,7 +255,7 @@ def test_a_rerun_attempt_and_a_new_finish_time_are_separate_results(snapshot_pat
     assert len(store.ci_results_since(0)) == 8
 
 
-def test_runner_id_is_part_of_the_key_so_reused_job_ids_do_not_collide(snapshot_path, tmp_path):
+def test_job_id_alone_identifies_a_result_when_present(snapshot_path, tmp_path):
     document = fixture("busy.json")
     clone = copy.deepcopy(document["recent"][0])
     clone["runnerId"] = "github/incus:runner-other-1/other"
@@ -260,7 +263,83 @@ def test_runner_id_is_part_of_the_key_so_reused_job_ids_do_not_collide(snapshot_
     publish(snapshot_path, document)
     plugin, store = CiSnapshotPlugin(snapshot_path), Store(tmp_path / "d.db")
     drain_into(plugin, store, TAKEN_AT)
-    assert len(store.ci_results_since(0)) == 7
+    assert len(store.ci_results_since(0)) == 6
+
+
+def test_without_job_id_the_runner_name_is_part_of_the_key(tmp_path):
+    store = Store(tmp_path / "d.db")
+    first = result(1, "success", 10, TAKEN_AT, job_id="", runner="r1")
+    second = result(1, "success", 10, TAKEN_AT, job_id="", runner="r2")
+    store.ci_results_add([first, second, first], TAKEN_AT, KEEP)
+    assert sorted(row["runner"] for row in store.ci_results_since(0)) == ["r1", "r2"]
+
+
+def test_recorded_results_are_not_offered_again_and_unconfirmed_ones_are(snapshot_path):
+    shutil.copy(FIXTURES / "busy.json", snapshot_path)
+    plugin = CiSnapshotPlugin(snapshot_path)
+    pending = plugin.take_results(TAKEN_AT)
+    assert len(pending) == 6
+    assert len(plugin.take_results(TAKEN_AT + 10)) == 6
+    plugin.confirm_recorded(pending)
+    assert plugin.take_results(TAKEN_AT + 20) == []
+
+
+def test_recorded_key_memory_is_bounded(snapshot_path, monkeypatch):
+    monkeypatch.setattr("dashboard.plugins.ci_snapshot.MAX_RECORDED_KEYS", 3)
+    plugin = CiSnapshotPlugin(snapshot_path)
+    plugin.confirm_recorded([result(index, "success", 5, TAKEN_AT) for index in range(10)])
+    assert len(plugin._recorded) == 3
+
+
+def test_unknown_result_is_replaced_by_the_real_conclusion(snapshot_path, tmp_path):
+    first = fixture("busy.json")
+    finished = next(entry for entry in first["recent"] if entry["id"] == "ci-runner-globex-2-164007")
+    finished["conclusion"] = "unknown"
+    first["runners"] = []
+    first["recent"] = [finished]
+    publish(snapshot_path, first)
+    plugin, store = CiSnapshotPlugin(snapshot_path), Store(tmp_path / "d.db")
+    drain_into(plugin, store, TAKEN_AT)
+    assert [row["conclusion"] for row in store.ci_results_since(0)] == ["unknown"]
+    real = {**finished, "conclusion": "failure", "finishedAt": "2026-11-23T17:45:30Z", "duration": 141}
+    first["recent"] = [real]
+    first["takenAt"] = "2026-11-23T17:45:31Z"
+    publish(snapshot_path, first)
+    plugin.status(TAKEN_AT + 200)
+    drain_into(plugin, store, TAKEN_AT + 200)
+    rows = store.ci_results_since(0)
+    assert [(row["job_id"], row["conclusion"]) for row in rows] == [("ci-runner-globex-2-164007", "failure")]
+
+
+def test_unknown_without_job_id_is_replaced_for_the_same_runner_run_attempt_and_job(tmp_path):
+    store = Store(tmp_path / "d.db")
+    unknown = result(1, "unknown", 5, TAKEN_AT, job_id="", runner="r1")
+    store.ci_results_add([unknown, {**unknown, "runner": "r2"}, {**unknown, "job": "lint"}], TAKEN_AT, KEEP)
+    store.ci_results_add([{**unknown, "conclusion": "success", "finished_at": TAKEN_AT + 30}], TAKEN_AT + 30, KEEP)
+    assert sorted((row["runner"], row["job"], row["conclusion"]) for row in store.ci_results_since(0)) == [
+        ("r1", "check", "success"),
+        ("r1", "lint", "unknown"),
+        ("r2", "check", "unknown"),
+    ]
+
+
+def test_a_real_conclusion_never_replaces_a_real_one(tmp_path):
+    store = Store(tmp_path / "d.db")
+    store.ci_results_add([result(1, "failure", 5, TAKEN_AT)], TAKEN_AT, KEEP)
+    store.ci_results_add([result(1, "success", 5, TAKEN_AT + 60)], TAKEN_AT + 60, KEEP)
+    assert len(store.ci_results_since(0)) == 2
+
+
+def test_old_ci_table_layout_is_recreated(tmp_path):
+    import sqlite3
+
+    database = sqlite3.connect(tmp_path / "d.db")
+    database.execute("CREATE TABLE ci_results(runner_id TEXT, job_id TEXT)")
+    database.commit()
+    database.close()
+    store = Store(tmp_path / "d.db")
+    store.ci_results_add([result(1, "success", 5, TAKEN_AT)], TAKEN_AT, KEEP)
+    assert len(store.ci_results_since(0)) == 1
 
 
 def test_ephemeral_runner_disappearing_leaves_no_ghost_and_keeps_history(snapshot_path, tmp_path):
@@ -376,9 +455,10 @@ def test_flaky_needs_a_failure_then_a_later_success_for_same_repo_sha_and_job():
     flaky = [result(1, "failure", 50, at(14, 8), sha="aaa"), result(2, "failure", 50, at(14, 9), sha="aaa"), result(3, "success", 50, at(14, 10), sha="aaa")]
     success_first = [result(4, "success", 50, at(14, 8), sha="bbb"), result(5, "failure", 50, at(14, 9), sha="bbb")]
     other_job = [result(6, "failure", 50, at(14, 8), sha="ccc"), result(7, "success", 50, at(14, 9), sha="ccc", job="lint")]
+    other_workflow = [result(12, "failure", 50, at(14, 8), sha="eee"), result(13, "success", 50, at(14, 9), sha="eee", workflow="Release")]
     other_repo = [result(8, "failure", 50, at(14, 8), sha="ddd"), result(9, "success", 50, at(14, 9), sha="ddd", repo="acme/other")]
     no_sha = [result(10, "failure", 50, at(14, 8)), result(11, "success", 50, at(14, 9))]
-    rows = compute_insights(flaky + success_first + other_job + other_repo + no_sha, now, 14)["flaky"]
+    rows = compute_insights(flaky + success_first + other_job + other_workflow + other_repo + no_sha, now, 14)["flaky"]
     assert len(rows) == 1
     assert (rows[0]["repo"], rows[0]["sha"], rows[0]["job"], rows[0]["failures"]) == ("acme/widgets", "aaa", "check", 2)
     assert rows[0]["first_failure_at"] == at(14, 8) and rows[0]["recovered_at"] == at(14, 10)
@@ -420,7 +500,7 @@ def test_api_ci_returns_runners_and_recent_history_from_the_scheduler(snapshot_p
     assert body["configured"] is True and body["stale"] is True and body["error"] is None
     assert body["taken_at"] == TAKEN_AT and len(body["runners"]) == 6
     assert [row["finished_at"] for row in body["recent"]] == sorted((row["finished_at"] for row in body["recent"]), reverse=True)
-    assert len(body["recent"]) == 6 and body["recent"][0]["job_id"] == "zenbook-acme-3-173507"
+    assert len(body["recent"]) == 6 and body["recent"][0]["job_id"] == "ci-runner-acme-3-173507"
 
 
 def test_api_ci_recent_is_limited_to_50(snapshot_path, tmp_path, make_settings):

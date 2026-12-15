@@ -15,6 +15,7 @@ MAX_RUNNERS = 100
 MAX_RESULTS = 200
 MAX_STEPS = 200
 MAX_PENDING_RESULTS = 1000
+MAX_RECORDED_KEYS = 5000
 NAME_CHARS = 100
 TITLE_CHARS = 200
 REF_CHARS = 100
@@ -62,8 +63,8 @@ def _seconds(value) -> float | None:
 
 def result_key(result: dict) -> tuple:
     return (
-        result["runner_id"],
         result["job_id"],
+        "" if result["job_id"] else result["runner"],
         result["run_id"],
         result["attempt"],
         result["job"],
@@ -129,6 +130,12 @@ def step_progress(steps: list[dict], step_count: int, source: str) -> tuple[int,
     return min(len(steps), step_count), step_count
 
 
+def current_step(steps: list[dict]) -> str:
+    if not steps:
+        return "Set up job"
+    return next((step["name"] for step in reversed(steps) if step["status"] == "in_progress"), "")
+
+
 def parse_job(raw, taken_at: float) -> dict | None:
     if not isinstance(raw, dict):
         return None
@@ -146,7 +153,7 @@ def parse_job(raw, taken_at: float) -> dict | None:
         "steps": steps,
         "steps_done": done,
         "steps_total": total,
-        "current_step": next((step["name"] for step in reversed(steps) if step["status"] == "in_progress"), ""),
+        "current_step": current_step(steps),
     }
 
 
@@ -177,6 +184,7 @@ class CiSnapshotPlugin:
         self._logged_error: str | None = None
         self._warned_invalid = False
         self._unrecorded: dict[tuple, dict] = {}
+        self._recorded: dict[tuple, None] = {}
         self._lock = threading.Lock()
 
     def status(self, now: float) -> dict:
@@ -193,9 +201,16 @@ class CiSnapshotPlugin:
     def take_results(self, now: float) -> list[dict]:
         with self._lock:
             self._refresh(now)
-            results = list(self._unrecorded.values())
-            self._unrecorded = {}
-            return results
+            return list(self._unrecorded.values())
+
+    def confirm_recorded(self, results: list[dict]) -> None:
+        with self._lock:
+            for result in results:
+                key = result_key(result)
+                self._unrecorded.pop(key, None)
+                self._recorded[key] = None
+            while len(self._recorded) > MAX_RECORDED_KEYS:
+                del self._recorded[next(iter(self._recorded))]
 
     def _refresh(self, now: float) -> None:
         if now - self._last_read < READ_INTERVAL_SECONDS:
@@ -236,6 +251,8 @@ class CiSnapshotPlugin:
         self._taken_at = taken_at
         self._runners = [runner for runner in parsed_runners if runner]
         for result in filter(None, parsed_results):
-            self._unrecorded[result_key(result)] = result
+            key = result_key(result)
+            if key not in self._recorded:
+                self._unrecorded[key] = result
         while len(self._unrecorded) > MAX_PENDING_RESULTS:
             del self._unrecorded[next(iter(self._unrecorded))]

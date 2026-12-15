@@ -4,7 +4,7 @@ import re
 import stat
 
 MAX_FUTURE_SECONDS = 300
-CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f‪-‮⁦-⁩]")
 WHITESPACE = re.compile(r"\s+")
 
 

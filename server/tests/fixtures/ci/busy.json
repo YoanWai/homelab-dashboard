@@ -1,7 +1,7 @@
 {
   "schema": "runrack.snapshot/v1",
   "host": {
-    "hostname": "homelab",
+    "hostname": "build-host",
     "load1": 3.21,
     "load5": 2.8,
     "load15": 2.1,
@@ -13,14 +13,14 @@
   },
   "runners": [
     {
-      "id": "github/incus:runner-acme-1/zenbook-acme-1",
+      "id": "github/incus:runner-acme-1/ci-runner-acme-1",
       "provider": "github",
-      "name": "zenbook-acme-1",
+      "name": "ci-runner-acme-1",
       "scope": "acme",
       "placement": {
         "kind": "incus",
         "container": "runner-acme-1",
-        "unit": "actions.runner.acme.zenbook-acme-1.service"
+        "unit": "actions.runner.acme.ci-runner-acme-1.service"
       },
       "service": "active",
       "status": "busy",
@@ -29,19 +29,19 @@
         "self-hosted",
         "Linux",
         "X64",
-        "homelab"
+        "ci-pool"
       ],
       "job": {
         "id": "6f1c2a3e-0d4b-5c6d-8e9f-0a1b2c3d4e5f",
         "name": "check",
         "repo": "acme/widgets",
         "workflow": "CI",
-        "branch": "ci/homelab-runner",
+        "branch": "ci/runner-labels",
         "baseBranch": "main",
         "event": "pull_request",
         "actor": "octocat",
         "sha": "c0a9cbb51e2d4f8a9b7c6d5e4f3a2b1c0d9e8f7a",
-        "title": "fix: homelab runner labels",
+        "title": "fix: runner labels",
         "url": "https://github.com/acme/widgets/actions/runs/45229190085",
         "runId": 45229190085,
         "runNumber": 16,
@@ -84,10 +84,10 @@
         "source": "api"
       },
       "last": {
-        "runnerId": "github/incus:runner-acme-1/zenbook-acme-1",
-        "runner": "zenbook-acme-1",
+        "runnerId": "github/incus:runner-acme-1/ci-runner-acme-1",
+        "runner": "ci-runner-acme-1",
         "scope": "acme",
-        "id": "zenbook-acme-1-171207",
+        "id": "ci-runner-acme-1-171207",
         "name": "check",
         "repo": "acme/widgets",
         "workflow": "CI",
@@ -106,14 +106,14 @@
       },
       "api": {
         "id": 0,
-        "name": "zenbook-acme-1",
+        "name": "ci-runner-acme-1",
         "status": "online",
         "busy": true,
         "labels": [
           "self-hosted",
           "Linux",
           "X64",
-          "homelab"
+          "ci-pool"
         ]
       },
       "container": {
@@ -123,14 +123,14 @@
       }
     },
     {
-      "id": "github/incus:runner-acme-2/zenbook-acme-2",
+      "id": "github/incus:runner-acme-2/ci-runner-acme-2",
       "provider": "github",
-      "name": "zenbook-acme-2",
+      "name": "ci-runner-acme-2",
       "scope": "acme",
       "placement": {
         "kind": "incus",
         "container": "runner-acme-2",
-        "unit": "actions.runner.acme.zenbook-acme-2.service"
+        "unit": "actions.runner.acme.ci-runner-acme-2.service"
       },
       "service": "active",
       "status": "idle",
@@ -139,13 +139,13 @@
         "self-hosted",
         "Linux",
         "X64",
-        "homelab"
+        "ci-pool"
       ],
       "last": {
-        "runnerId": "github/incus:runner-acme-2/zenbook-acme-2",
-        "runner": "zenbook-acme-2",
+        "runnerId": "github/incus:runner-acme-2/ci-runner-acme-2",
+        "runner": "ci-runner-acme-2",
         "scope": "acme",
-        "id": "zenbook-acme-2-170607",
+        "id": "ci-runner-acme-2-170607",
         "name": "check",
         "repo": "acme/widgets",
         "workflow": "CI",
@@ -163,14 +163,14 @@
       },
       "api": {
         "id": 0,
-        "name": "zenbook-acme-2",
+        "name": "ci-runner-acme-2",
         "status": "online",
         "busy": false,
         "labels": [
           "self-hosted",
           "Linux",
           "X64",
-          "homelab"
+          "ci-pool"
         ]
       },
       "container": {
@@ -180,14 +180,14 @@
       }
     },
     {
-      "id": "github/incus:runner-acme-3/zenbook-acme-3",
+      "id": "github/incus:runner-acme-3/ci-runner-acme-3",
       "provider": "github",
-      "name": "zenbook-acme-3",
+      "name": "ci-runner-acme-3",
       "scope": "acme",
       "placement": {
         "kind": "incus",
         "container": "runner-acme-3",
-        "unit": "actions.runner.acme.zenbook-acme-3.service"
+        "unit": "actions.runner.acme.ci-runner-acme-3.service"
       },
       "service": "active",
       "status": "idle",
@@ -196,21 +196,21 @@
         "self-hosted",
         "Linux",
         "X64",
-        "homelab"
+        "ci-pool"
       ],
       "last": {
-        "runnerId": "github/incus:runner-acme-3/zenbook-acme-3",
-        "runner": "zenbook-acme-3",
+        "runnerId": "github/incus:runner-acme-3/ci-runner-acme-3",
+        "runner": "ci-runner-acme-3",
         "scope": "acme",
-        "id": "zenbook-acme-3-173507",
+        "id": "ci-runner-acme-3-173507",
         "name": "check",
         "repo": "acme/widgets",
         "workflow": "CI",
-        "branch": "ci/homelab-runner",
+        "branch": "ci/runner-labels",
         "baseBranch": "main",
         "event": "pull_request",
         "actor": "octocat",
-        "title": "fix: homelab runner labels",
+        "title": "fix: runner labels",
         "url": "https://github.com/acme/widgets/actions/runs/45229100015",
         "runNumber": 15,
         "attempt": 1,
@@ -255,14 +255,14 @@
       },
       "api": {
         "id": 0,
-        "name": "zenbook-acme-3",
+        "name": "ci-runner-acme-3",
         "status": "online",
         "busy": false,
         "labels": [
           "self-hosted",
           "Linux",
           "X64",
-          "homelab"
+          "ci-pool"
         ]
       },
       "container": {
@@ -272,14 +272,14 @@
       }
     },
     {
-      "id": "github/incus:runner-globex-3/zenbook-globex-3",
+      "id": "github/incus:runner-globex-3/ci-runner-globex-3",
       "provider": "github",
-      "name": "zenbook-globex-3",
+      "name": "ci-runner-globex-3",
       "scope": "globex",
       "placement": {
         "kind": "incus",
         "container": "runner-globex-3",
-        "unit": "actions.runner.globex.zenbook-globex-3.service"
+        "unit": "actions.runner.globex.ci-runner-globex-3.service"
       },
       "service": "active",
       "status": "busy",
@@ -288,7 +288,7 @@
         "self-hosted",
         "Linux",
         "X64",
-        "homelab"
+        "ci-pool"
       ],
       "job": {
         "id": "9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d",
@@ -310,14 +310,14 @@
       },
       "api": {
         "id": 0,
-        "name": "zenbook-globex-3",
+        "name": "ci-runner-globex-3",
         "status": "online",
         "busy": true,
         "labels": [
           "self-hosted",
           "Linux",
           "X64",
-          "homelab"
+          "ci-pool"
         ]
       },
       "container": {
@@ -327,14 +327,14 @@
       }
     },
     {
-      "id": "github/incus:runner-globex-1/zenbook-globex-1",
+      "id": "github/incus:runner-globex-1/ci-runner-globex-1",
       "provider": "github",
-      "name": "zenbook-globex-1",
+      "name": "ci-runner-globex-1",
       "scope": "globex",
       "placement": {
         "kind": "incus",
         "container": "runner-globex-1",
-        "unit": "actions.runner.globex.zenbook-globex-1.service"
+        "unit": "actions.runner.globex.ci-runner-globex-1.service"
       },
       "service": "active",
       "status": "idle",
@@ -343,13 +343,13 @@
         "self-hosted",
         "Linux",
         "X64",
-        "homelab"
+        "ci-pool"
       ],
       "last": {
-        "runnerId": "github/incus:runner-globex-1/zenbook-globex-1",
-        "runner": "zenbook-globex-1",
+        "runnerId": "github/incus:runner-globex-1/ci-runner-globex-1",
+        "runner": "ci-runner-globex-1",
         "scope": "globex",
-        "id": "zenbook-globex-1-173407",
+        "id": "ci-runner-globex-1-173407",
         "name": "check",
         "repo": "globex/site",
         "workflow": "CI",
@@ -368,14 +368,14 @@
       },
       "api": {
         "id": 0,
-        "name": "zenbook-globex-1",
+        "name": "ci-runner-globex-1",
         "status": "online",
         "busy": false,
         "labels": [
           "self-hosted",
           "Linux",
           "X64",
-          "homelab"
+          "ci-pool"
         ]
       },
       "container": {
@@ -385,14 +385,14 @@
       }
     },
     {
-      "id": "github/incus:runner-globex-2/zenbook-globex-2",
+      "id": "github/incus:runner-globex-2/ci-runner-globex-2",
       "provider": "github",
-      "name": "zenbook-globex-2",
+      "name": "ci-runner-globex-2",
       "scope": "globex",
       "placement": {
         "kind": "incus",
         "container": "runner-globex-2",
-        "unit": "actions.runner.globex.zenbook-globex-2.service"
+        "unit": "actions.runner.globex.ci-runner-globex-2.service"
       },
       "service": "active",
       "status": "idle",
@@ -401,13 +401,13 @@
         "self-hosted",
         "Linux",
         "X64",
-        "homelab"
+        "ci-pool"
       ],
       "last": {
-        "runnerId": "github/incus:runner-globex-2/zenbook-globex-2",
-        "runner": "zenbook-globex-2",
+        "runnerId": "github/incus:runner-globex-2/ci-runner-globex-2",
+        "runner": "ci-runner-globex-2",
         "scope": "globex",
-        "id": "zenbook-globex-2-165107",
+        "id": "ci-runner-globex-2-165107",
         "name": "build",
         "repo": "globex/site",
         "workflow": "CI",
@@ -428,14 +428,14 @@
       },
       "api": {
         "id": 0,
-        "name": "zenbook-globex-2",
+        "name": "ci-runner-globex-2",
         "status": "online",
         "busy": false,
         "labels": [
           "self-hosted",
           "Linux",
           "X64",
-          "homelab"
+          "ci-pool"
         ]
       },
       "container": {
@@ -447,18 +447,18 @@
   ],
   "recent": [
     {
-      "runnerId": "github/incus:runner-acme-3/zenbook-acme-3",
-      "runner": "zenbook-acme-3",
+      "runnerId": "github/incus:runner-acme-3/ci-runner-acme-3",
+      "runner": "ci-runner-acme-3",
       "scope": "acme",
-      "id": "zenbook-acme-3-173507",
+      "id": "ci-runner-acme-3-173507",
       "name": "check",
       "repo": "acme/widgets",
       "workflow": "CI",
-      "branch": "ci/homelab-runner",
+      "branch": "ci/runner-labels",
       "baseBranch": "main",
       "event": "pull_request",
       "actor": "octocat",
-      "title": "fix: homelab runner labels",
+      "title": "fix: runner labels",
       "url": "https://github.com/acme/widgets/actions/runs/45229100015",
       "runNumber": 15,
       "attempt": 1,
@@ -502,10 +502,10 @@
       "duration": 55
     },
     {
-      "runnerId": "github/incus:runner-globex-1/zenbook-globex-1",
-      "runner": "zenbook-globex-1",
+      "runnerId": "github/incus:runner-globex-1/ci-runner-globex-1",
+      "runner": "ci-runner-globex-1",
       "scope": "globex",
-      "id": "zenbook-globex-1-173407",
+      "id": "ci-runner-globex-1-173407",
       "name": "check",
       "repo": "globex/site",
       "workflow": "CI",
@@ -523,10 +523,10 @@
       "duration": 96
     },
     {
-      "runnerId": "github/incus:runner-acme-1/zenbook-acme-1",
-      "runner": "zenbook-acme-1",
+      "runnerId": "github/incus:runner-acme-1/ci-runner-acme-1",
+      "runner": "ci-runner-acme-1",
       "scope": "acme",
-      "id": "zenbook-acme-1-171207",
+      "id": "ci-runner-acme-1-171207",
       "name": "check",
       "repo": "acme/widgets",
       "workflow": "CI",
@@ -544,10 +544,10 @@
       "duration": 118
     },
     {
-      "runnerId": "github/incus:runner-acme-2/zenbook-acme-2",
-      "runner": "zenbook-acme-2",
+      "runnerId": "github/incus:runner-acme-2/ci-runner-acme-2",
+      "runner": "ci-runner-acme-2",
       "scope": "acme",
-      "id": "zenbook-acme-2-170607",
+      "id": "ci-runner-acme-2-170607",
       "name": "check",
       "repo": "acme/widgets",
       "workflow": "CI",
@@ -564,10 +564,10 @@
       "duration": 121
     },
     {
-      "runnerId": "github/incus:runner-globex-2/zenbook-globex-2",
-      "runner": "zenbook-globex-2",
+      "runnerId": "github/incus:runner-globex-2/ci-runner-globex-2",
+      "runner": "ci-runner-globex-2",
       "scope": "globex",
-      "id": "zenbook-globex-2-165107",
+      "id": "ci-runner-globex-2-165107",
       "name": "build",
       "repo": "globex/site",
       "workflow": "CI",
@@ -587,10 +587,10 @@
       "duration": 130
     },
     {
-      "runnerId": "github/incus:runner-globex-2/zenbook-globex-2",
-      "runner": "zenbook-globex-2",
+      "runnerId": "github/incus:runner-globex-2/ci-runner-globex-2",
+      "runner": "ci-runner-globex-2",
       "scope": "globex",
-      "id": "zenbook-globex-2-164007",
+      "id": "ci-runner-globex-2-164007",
       "name": "build",
       "repo": "globex/site",
       "workflow": "CI",

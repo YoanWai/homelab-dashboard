@@ -93,6 +93,7 @@ async def run_scheduler(
         now = time.time()
         results = await asyncio.to_thread(ci.take_results, now)
         await asyncio.to_thread(store.ci_results_add, results, now, ci_keep_seconds)
+        await asyncio.to_thread(ci.confirm_recorded, results)
 
     loops = [_every(plugin.every_seconds, stop, collector(plugin)) for plugin in plugins]
     loops.append(_every(flush_seconds, stop, lambda: _guarded("flush", flush)))

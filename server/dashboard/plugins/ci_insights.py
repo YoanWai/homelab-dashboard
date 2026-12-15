@@ -62,9 +62,9 @@ def _flaky(results: list[dict]) -> list[dict]:
     groups = defaultdict(list)
     for result in results:
         if result["repo"] and result["sha"] and result["conclusion"] in ("success", "failure"):
-            groups[(result["repo"], result["sha"], result["job"])].append(result)
+            groups[(result["repo"], result["workflow"], result["sha"], result["job"])].append(result)
     flaky = []
-    for (repo, sha, job), group in groups.items():
+    for (repo, workflow, sha, job), group in groups.items():
         failures = [result for result in group if result["conclusion"] == "failure"]
         successes = [result for result in group if result["conclusion"] == "success"]
         if not failures or not successes:
