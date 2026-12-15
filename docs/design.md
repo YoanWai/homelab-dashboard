@@ -67,8 +67,8 @@ Measured results are in [budget-m1.md](budget-m1.md), [budget-m2.md](budget-m2.m
 1. Skeleton and budget. Done.
 2. Containers. Done.
 3. Heartbeats, alerts and an off-site watcher (Cloudflare Worker that emails on outages). Done.
-4. Service and backup cards.
-5. CI runner view.
+4. Service and backup cards. Done.
+5. CI runner view: runners, recent results and insights from runrack snapshot files written by a host timer. No GitHub calls.
 6. Docs, plugin guide and built-in login.
 7. Actions.
 

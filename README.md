@@ -73,7 +73,7 @@ Unknown keys are rejected.
 
 ### Secrets and host files
 
-The compose file mounts five host paths read-only. Each has a generic default and can be moved with a variable in `.env`:
+The compose file mounts six host paths read-only. Each has a generic default and can be moved with a variable in `.env`:
 
 | Variable | Default | Mounted at |
 |---|---|---|
@@ -82,8 +82,9 @@ The compose file mounts five host paths read-only. Each has a generic default an
 | `DASHBOARD_CHECKS_DIR` | `/var/lib/homelab-dashboard/checks` | `/host-checks` |
 | `DASHBOARD_CARDS_DIR` | `/var/lib/homelab-dashboard/cards` | `/host-cards` |
 | `DASHBOARD_DESCRIPTIONS_FILE` | `/etc/homelab-dashboard/descriptions.conf` | `/config/descriptions.conf` |
+| `DASHBOARD_CI_DIR` | `/var/lib/homelab-dashboard/ci` | `/host-ci` |
 
-The dashboard runs as uid 10001, so give the files group 10001 and mode 0440 (directory 0750). Docker creates a missing path as an empty directory, so create the files before the first `docker compose up`. The topic and the watch URL are secrets: keep them out of the repo and out of `dashboard.yaml`. Then point the settings at the mounts: `alerts.ntfy_topic_file: /secrets/ntfy-topic`, `watch_ping_url_file: /secrets/watch-url`, `checks_file: /host-checks/checks.json`, `cards_dir: /host-cards`, `container_descriptions_file: /config/descriptions.conf`. Docker mounts a single file by inode, so a descriptions file that is replaced (a new file renamed over it, as `install` and many editors do) shows up only after `docker compose restart dashboard`.
+The dashboard runs as uid 10001, so give the files group 10001 and mode 0440 (directory 0750). Docker creates a missing path as an empty directory, so create the files before the first `docker compose up`. The topic and the watch URL are secrets: keep them out of the repo and out of `dashboard.yaml`. Then point the settings at the mounts: `alerts.ntfy_topic_file: /secrets/ntfy-topic`, `watch_ping_url_file: /secrets/watch-url`, `checks_file: /host-checks/checks.json`, `cards_dir: /host-cards`, `container_descriptions_file: /config/descriptions.conf`, `ci_snapshot_file: /host-ci/runrack.json`. Docker mounts a single file by inode, so a descriptions file that is replaced (a new file renamed over it, as `install` and many editors do) shows up only after `docker compose restart dashboard`.
 
 ### Alerts
 
@@ -144,7 +145,7 @@ Host scripts drop one JSON file per card into `cards_dir` (up to 20 files named 
 
 ### CI view
 
-A host timer writes runrack's snapshot JSON to `ci_snapshot_file` (a regular file, at most 2 MB, replaced atomically). Only `"schema": "runrack.snapshot/v1"` is accepted. The file is re-read at most every 10 s and a snapshot whose `takenAt` is older than 60 s counts as stale. An unreadable, half-written or wrong-schema file keeps the last good view, marks it stale and reports the reason in `error` (one log warning per distinct error). Text is cleaned of control characters and cut to a fixed length, and `url` fields pass through only when they start with `https://github.com/`. The dashboard makes no GitHub API calls.
+A host timer writes runrack's snapshot JSON to `ci_snapshot_file` (a regular file, at most 2 MB, replaced atomically). Only `"schema": "runrack.snapshot/v1"` is accepted. The file is re-read at most every 10 s and a snapshot whose `takenAt` is older than 60 s counts as stale. An unreadable, half-written or wrong-schema file keeps the last good view, marks it stale and reports the reason in `error` (one log warning per distinct error). Text is cleaned of control characters and cut to a fixed length, and `url` fields pass through only when they start with `https://github.com/`. The dashboard makes no GitHub API calls. Mount the folder, not the file, so each replaced snapshot is seen. One way to write it, as root every 10 s from a systemd timer: `runrack --json --no-api --timeout 8s` into a temp file in that folder, `chgrp 10001` and `chmod 640` it, then `mv` it over `runrack.json`.
 
 `GET /api/ci` returns the runners from the latest good snapshot (job, steps, `steps_done` of `steps_total`, `elapsed_seconds` measured at `takenAt`, `expected_seconds`) and the last 50 finished results from history. Every finished result seen in `recent` or `runners[].last` is stored once, keyed by runner id, job id, run id, attempt, job name and finish time, so repeated snapshots and restarts add no duplicates. Rows older than `ci_history_days` are dropped, the table is capped at 20,000 rows and pruned at most hourly.
 
