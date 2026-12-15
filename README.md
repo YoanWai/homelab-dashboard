@@ -62,6 +62,8 @@ The disk probe directory must live on the filesystem you want to measure (usuall
 | `checks_file` | unset | JSON file written by a host script, turns on the checks feature |
 | `checks_max_age_seconds` | `600` | Age after which the checks file counts as stale |
 | `cards_dir` | unset | Folder of card JSON files, turns on custom cards (see Custom cards) |
+| `ci_snapshot_file` | unset | Runrack snapshot JSON (`runrack.snapshot/v1`), turns on the CI view (see CI view) |
+| `ci_history_days` | `90` | How long finished CI results are kept (at most 20,000 rows) |
 | `containers_port_label` | unset | Container label whose comma-separated integers are shown as extra ports (invalid parts skipped with one warning per container) |
 | `container_descriptions_file` | unset | Text file with lines `<container-or-project> <description>`, `#` comments allowed, re-read every 60 s. A container name match wins over its project |
 | `watch_ping_url_file` | unset | File holding the off-site watcher ping URL (see `watcher/README.md`) |
@@ -139,6 +141,14 @@ Host scripts drop one JSON file per card into `cards_dir` (up to 20 files named 
 ```
 
 `version` must be `1`. `generated_at` is unix seconds, finite and at most 300 s in the future. `max_age_seconds` is optional (an integer, default 600, values above 86400 are clamped to 86400), a card older than that shows as stale. `status` is `ok`, `warning`, `critical` or `unknown`. Limits: `title` 60 characters, `name` 64, `detail` 120, `description` 160, 200 items per card. Text is cleaned of control characters, cut with `...` and rendered as plain text. A `title` that is empty after cleaning invalidates the card. Files whose name starts with `.` are ignored. Unknown keys are ignored. A wrong type on a known key skips that item (one log warning per file and item), or invalidates the card for a wrong top-level key. An invalid or half-written file keeps the previous good card on the page (it goes stale as it ages) and adds an entry to `errors` in `GET /api/custom-cards`, with one log warning per file. A deleted file removes its card on the next read. Files are re-read at most every 15 s.
+
+### CI view
+
+A host timer writes runrack's snapshot JSON to `ci_snapshot_file` (a regular file, at most 2 MB, replaced atomically). Only `"schema": "runrack.snapshot/v1"` is accepted. The file is re-read at most every 10 s and a snapshot whose `takenAt` is older than 60 s counts as stale. An unreadable, half-written or wrong-schema file keeps the last good view, marks it stale and reports the reason in `error` (one log warning per distinct error). Text is cleaned of control characters and cut to a fixed length, and `url` fields pass through only when they start with `https://github.com/`. The dashboard makes no GitHub API calls.
+
+`GET /api/ci` returns the runners from the latest good snapshot (job, steps, `steps_done` of `steps_total`, `elapsed_seconds` measured at `takenAt`, `expected_seconds`) and the last 50 finished results from history. Every finished result seen in `recent` or `runners[].last` is stored once, keyed by runner id, job id, run id, attempt, job name and finish time, so repeated snapshots and restarts add no duplicates. Rows older than `ci_history_days` are dropped, the table is capped at 20,000 rows and pruned at most hourly.
+
+`GET /api/ci/insights?days=14` (1 to 90) returns per day job, pass and fail counts, median and p90 duration (nearest rank, success and failure runs only, at least 3 runs per repo, workflow and job name), the 10 failures that cost the most runner time, and flaky jobs (the same repo, sha and job name with a failure followed by a later success). Days are the server's local dates of the finish time.
 
 ## Development
 

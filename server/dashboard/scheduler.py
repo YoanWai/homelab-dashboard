@@ -8,6 +8,8 @@ from dashboard.heartbeats import HeartbeatRegistry
 from dashboard.live import Hub
 from dashboard.plugins.base import Plugin
 from dashboard.plugins.checks_file import ChecksFilePlugin
+from dashboard.plugins.ci_snapshot import READ_INTERVAL_SECONDS as CI_READ_SECONDS
+from dashboard.plugins.ci_snapshot import CiSnapshotPlugin
 from dashboard.storage import Store
 from dashboard.watch_ping import WatchPinger
 
@@ -46,7 +48,11 @@ async def run_scheduler(
     checks: ChecksFilePlugin | None = None,
     watch: WatchPinger | None = None,
     watch_seconds: int = 60,
+    ci: CiSnapshotPlugin | None = None,
+    ci_history_days: int = 90,
 ) -> None:
+    ci_keep_seconds = ci_history_days * 86400
+
     def collector(plugin: Plugin) -> Callable[[], Awaitable[None]]:
         async def collect_once() -> None:
             points = await asyncio.to_thread(plugin.collect, time.time())
@@ -64,6 +70,7 @@ async def run_scheduler(
         await asyncio.to_thread(store.downsample, now)
         await asyncio.to_thread(store.alerts_prune, now)
         await asyncio.to_thread(store.container_events_prune, now)
+        await asyncio.to_thread(store.ci_results_prune, now, ci_keep_seconds)
 
     def evaluate_alerts(now: float) -> None:
         external = []
@@ -82,6 +89,11 @@ async def run_scheduler(
     async def watch_ping() -> None:
         await asyncio.to_thread(watch.ping, time.time())
 
+    async def record_ci() -> None:
+        now = time.time()
+        results = await asyncio.to_thread(ci.take_results, now)
+        await asyncio.to_thread(store.ci_results_add, results, now, ci_keep_seconds)
+
     loops = [_every(plugin.every_seconds, stop, collector(plugin)) for plugin in plugins]
     loops.append(_every(flush_seconds, stop, lambda: _guarded("flush", flush)))
     loops.append(_every(DOWNSAMPLE_SECONDS, stop, lambda: _guarded("downsample", downsample)))
@@ -89,5 +101,7 @@ async def run_scheduler(
         loops.append(_every(ALERT_EVALUATION_SECONDS, stop, lambda: _guarded("alerts", alerts)))
     if watch is not None:
         loops.append(_every(watch_seconds, stop, lambda: _guarded("watch ping", watch_ping)))
+    if ci is not None:
+        loops.append(_every(CI_READ_SECONDS, stop, lambda: _guarded("ci snapshot", record_ci)))
     await asyncio.gather(*loops)
     await asyncio.to_thread(store.flush)

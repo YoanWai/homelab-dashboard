@@ -74,6 +74,8 @@ class Settings(BaseModel):
     cards_dir: Path | None = None
     containers_port_label: str | None = None
     container_descriptions_file: Path | None = None
+    ci_snapshot_file: Path | None = None
+    ci_history_days: int = Field(default=90, gt=0)
     watch_ping_url_file: Path | None = None
     watch_ping_seconds: int = Field(default=60, gt=0)
 

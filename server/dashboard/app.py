@@ -17,6 +17,8 @@ from dashboard.live import Hub
 from dashboard.plugins import build_plugins
 from dashboard.plugins.base import CardSpec, Plugin
 from dashboard.plugins.checks_file import ChecksFilePlugin
+from dashboard.plugins.ci_insights import compute_insights, window_start
+from dashboard.plugins.ci_snapshot import CiSnapshotPlugin
 from dashboard.plugins.custom_cards import CustomCardsPlugin
 from dashboard.scheduler import run_scheduler
 from dashboard.watch_ping import WatchPinger
@@ -28,6 +30,9 @@ MAX_BATCH_NAMES = 200
 RECENT_ALERTS = 50
 EVENTS_DEFAULT_WINDOW_SECONDS = 86400
 EVENTS_MAX = 500
+CI_RECENT = 50
+CI_MAX_INSIGHT_DAYS = 90
+CI_DEFAULT_INSIGHT_DAYS = 14
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +78,8 @@ def create_app(
 
     custom_cards = None if settings.cards_dir is None else CustomCardsPlugin(settings.cards_dir)
 
+    ci = None if settings.ci_snapshot_file is None else CiSnapshotPlugin(settings.ci_snapshot_file)
+
     watch = None if settings.watch_ping_url_file is None else WatchPinger(settings.watch_ping_url_file)
 
     @asynccontextmanager
@@ -90,6 +97,8 @@ def create_app(
                 checks,
                 watch,
                 settings.watch_ping_seconds,
+                ci,
+                settings.ci_history_days,
             )
         )
         yield
@@ -176,6 +185,18 @@ def create_app(
         if custom_cards is None:
             return {"configured": False, "cards": [], "errors": []}
         return custom_cards.status(time.time())
+
+    @app.get("/api/ci")
+    def ci_status() -> dict:
+        if ci is None:
+            return {"configured": False, "stale": False, "error": None, "taken_at": None, "runners": [], "recent": []}
+        return {**ci.status(time.time()), "recent": store.ci_results_since(0, CI_RECENT)}
+
+    @app.get("/api/ci/insights")
+    def ci_insights(days: Annotated[int, Query(ge=1, le=CI_MAX_INSIGHT_DAYS)] = CI_DEFAULT_INSIGHT_DAYS) -> dict:
+        now = time.time()
+        results = [] if ci is None else store.ci_results_since(window_start(now, days))
+        return compute_insights(results, now, days)
 
     @app.get("/api/heartbeats")
     def heartbeat_list() -> list[dict]:

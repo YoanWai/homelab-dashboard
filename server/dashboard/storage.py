@@ -15,6 +15,12 @@ ALERT_PRUNE_INTERVAL_SECONDS = 86400
 CONTAINER_EVENT_KEEP_SECONDS = 7 * 86400
 CONTAINER_EVENT_MAX_ROWS = 2000
 CONTAINER_EVENT_PRUNE_INTERVAL_SECONDS = 3600
+CI_PRUNE_INTERVAL_SECONDS = 3600
+CI_MAX_ROWS = 20000
+CI_COLUMNS = (
+    "runner_id", "job_id", "run_id", "attempt", "job", "finished_at", "runner", "scope", "conclusion",
+    "duration_seconds", "repo", "workflow", "branch", "pr", "sha", "title", "url",
+)
 ALERT_COLUMNS = "id, key, severity, message, since, resolved_at, sent_fire, sent_resolve, fired_silent"
 
 
@@ -34,6 +40,7 @@ class Store:
         self._latest: dict[str, tuple[float, float]] = {}
         self._alerts_pruned_at = float("-inf")
         self._container_events_pruned_at = float("-inf")
+        self._ci_pruned_at = float("-inf")
         self._db = sqlite3.connect(db_path, check_same_thread=False)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute(
@@ -57,6 +64,15 @@ class Store:
             "id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, container_id TEXT NOT NULL, "
             "name TEXT NOT NULL, event TEXT NOT NULL, exit_code INTEGER)"
         )
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS ci_results("
+            "runner_id TEXT NOT NULL, job_id TEXT NOT NULL, run_id INTEGER NOT NULL, attempt INTEGER NOT NULL, "
+            "job TEXT NOT NULL, finished_at REAL NOT NULL, runner TEXT NOT NULL, scope TEXT NOT NULL, "
+            "conclusion TEXT NOT NULL, duration_seconds REAL NOT NULL, repo TEXT NOT NULL, workflow TEXT NOT NULL, "
+            "branch TEXT NOT NULL, pr INTEGER NOT NULL, sha TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, "
+            "PRIMARY KEY(runner_id, job_id, run_id, attempt, job, finished_at))"
+        )
+        self._db.execute("CREATE INDEX IF NOT EXISTS ci_results_finished_at ON ci_results(finished_at)")
         self._db.execute("CREATE INDEX IF NOT EXISTS container_events_ts ON container_events(ts)")
         self._db.execute("CREATE INDEX IF NOT EXISTS pings_name_ts ON pings(name, ts)")
         self._db.execute("CREATE INDEX IF NOT EXISTS alerts_resolved_at ON alerts(resolved_at)")
@@ -147,6 +163,35 @@ class Store:
             {"ts": ts, "container_id": container_id, "name": name, "event": event, "exit_code": exit_code}
             for ts, container_id, name, event, exit_code in rows
         ]
+
+    def ci_results_add(self, results: list[dict], now: float, keep_seconds: float) -> None:
+        fresh = [result for result in results if result["finished_at"] >= now - keep_seconds]
+        if fresh:
+            with self._lock, self._db:
+                self._db.executemany(
+                    f"INSERT OR IGNORE INTO ci_results({', '.join(CI_COLUMNS)}) "
+                    f"VALUES ({', '.join(':' + column for column in CI_COLUMNS)})",
+                    fresh,
+                )
+        self.ci_results_prune(now, keep_seconds)
+
+    def ci_results_prune(self, now: float, keep_seconds: float) -> None:
+        if now - self._ci_pruned_at < CI_PRUNE_INTERVAL_SECONDS:
+            return
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM ci_results WHERE finished_at < ?", (now - keep_seconds,))
+            self._db.execute(
+                "DELETE FROM ci_results WHERE rowid NOT IN "
+                "(SELECT rowid FROM ci_results ORDER BY finished_at DESC, rowid DESC LIMIT ?)",
+                (CI_MAX_ROWS,),
+            )
+        self._ci_pruned_at = now
+
+    def ci_results_since(self, since: float, limit: int | None = None) -> list[dict]:
+        query = f"SELECT {', '.join(CI_COLUMNS)} FROM ci_results WHERE finished_at >= ? ORDER BY finished_at DESC, rowid DESC"
+        with self._lock:
+            rows = self._db.execute(query + (" LIMIT ?" if limit else ""), (since, limit) if limit else (since,)).fetchall()
+        return [dict(zip(CI_COLUMNS, row)) for row in rows]
 
     def heartbeat_token(self, name: str, new_token: str) -> str:
         with self._lock, self._db:
