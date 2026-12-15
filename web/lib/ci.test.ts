@@ -1,10 +1,12 @@
 import { expect, test } from "vitest";
 import {
   busyHeadline,
+  dayCounts,
   formatDuration,
   githubHref,
   liveElapsed,
   passRate,
+  passRateCaption,
   refLabel,
   runnerGroups,
   snapshotLine,
@@ -118,6 +120,10 @@ test("links only to GitHub", () => {
   expect(githubHref("javascript:alert(1)")).toBeNull();
   expect(githubHref("https://github.com.evil.example/x")).toBeNull();
   expect(githubHref("http://github.com/acme")).toBeNull();
+  expect(githubHref("https://github.com@evil.example/x")).toBeNull();
+  expect(githubHref("https://github.com:8443/acme")).toBeNull();
+  expect(githubHref("https://github.com\\acme")).toBe("https://github.com/acme");
+  expect(githubHref("not a url")).toBeNull();
 });
 
 test("pass rate ignores cancelled runs and empty days", () => {
@@ -142,4 +148,17 @@ test("explains the snapshot state", () => {
     text: "The runner snapshot cannot be read (FileNotFoundError).",
   });
   expect(snapshotLine(snapshot({ stale: true, taken_at: null }), 1010)).toEqual({ tone: "waiting", text: "Waiting for the first runner snapshot." });
+});
+
+test("the pass rate caption keeps decided and other jobs apart", () => {
+  expect(passRateCaption([{ jobs: 10, passed: 3, failed: 1 }])).toBe("75% of 4 decided jobs, 6 cancelled or unknown");
+  expect(passRateCaption([{ jobs: 4, passed: 3, failed: 1 }])).toBe("75% of 4 decided jobs");
+  expect(passRateCaption([{ jobs: 1, passed: 1, failed: 0 }])).toBe("100% of 1 decided job");
+  expect(passRateCaption([{ jobs: 2, passed: 0, failed: 0 }])).toBe("No passed or failed jobs, 2 cancelled or unknown");
+  expect(passRateCaption([{ jobs: 0, passed: 0, failed: 0 }])).toBe("No finished jobs yet");
+});
+
+test("per day counts add up to the day's jobs", () => {
+  expect(dayCounts({ date: "2026-12-15", jobs: 5, passed: 2, failed: 1 })).toBe("5 jobs, 2 passed, 1 failed, 2 cancelled or unknown");
+  expect(dayCounts({ date: "2026-12-15", jobs: 1, passed: 1, failed: 0 })).toBe("1 job, 1 passed, 0 failed");
 });

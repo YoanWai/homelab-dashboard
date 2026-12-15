@@ -695,7 +695,7 @@ body {
 
 .ci-bay[data-running]::after {
   opacity: 0.9;
-  animation: hazard-drift 1.6s linear infinite;
+  animation: sill-drift 1.6s linear infinite;
 }
 
 .ci-bay[data-running]:has([data-over]) {
@@ -1092,6 +1092,12 @@ section[data-stale] .ci-bays {
 @keyframes grow-y {
   from {
     transform: scaleY(0);
+  }
+}
+
+@keyframes sill-drift {
+  to {
+    background-position: 16.97px 0;
   }
 }
 

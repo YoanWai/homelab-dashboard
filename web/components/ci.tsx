@@ -7,7 +7,8 @@ import {
   formatDuration,
   githubHref,
   liveElapsed,
-  passRate,
+  dayCounts,
+  passRateCaption,
   refLabel,
   resultKey,
   runnerGroups,
@@ -23,7 +24,6 @@ import {
   type CiRunnerStatus,
   type CiSnapshot,
 } from "@/lib/ci";
-import { formatPercent } from "@/lib/format";
 import { useNowSeconds, usePolled } from "@/lib/use-live-series";
 
 export const CI_SECTION_ID = "ci";
@@ -224,33 +224,30 @@ function dayLabel(day: CiDay): string {
 
 function PassRateBars({ days }: { days: CiDay[] }) {
   const busiest = Math.max(1, ...days.map((day) => day.jobs));
-  const rate = passRate(days);
-  const jobs = days.reduce((sum, day) => sum + day.jobs, 0);
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
         <h4 className="text-sm font-medium text-mist">Pass rate per day</h4>
         <p className="text-xs text-dim tabular-nums">
-          {rate === null ? "No finished jobs yet" : `${formatPercent(rate * 100)} passed, ${jobs} jobs in ${days.length} days`}
+          {passRateCaption(days)}
         </p>
       </div>
       <ol className="ci-days" aria-label="Jobs per day, passed and failed">
         {days.map((day, index) => {
           const other = day.jobs - day.passed - day.failed;
-          const dayRate = passRate([day]);
           return (
             <li
               key={day.date}
               className="ci-day"
               style={{ height: `${Math.max(day.jobs === 0 ? 3 : 10, (day.jobs / busiest) * 100)}%`, animationDelay: `${index * 45}ms` }}
-              title={`${dayLabel(day)}: ${day.jobs} jobs, ${day.passed} passed, ${day.failed} failed`}
+              title={`${dayLabel(day)}: ${dayCounts(day)}`}
             >
               <span className="sr-only">
-                {dayLabel(day)}: {day.jobs} jobs, {day.passed} passed, {day.failed} failed
+                {dayLabel(day)}: {dayCounts(day)}
               </span>
               {day.failed > 0 && <span className="bg-rose" style={{ flexGrow: day.failed }} />}
               {other > 0 && <span className="bg-dim/60" style={{ flexGrow: other }} />}
-              {day.passed > 0 && <span className="bg-jade" style={{ flexGrow: day.passed }} data-perfect={dayRate === 1 || undefined} />}
+              {day.passed > 0 && <span className="bg-jade" style={{ flexGrow: day.passed }} />}
             </li>
           );
         })}
@@ -265,7 +262,7 @@ function PassRateBars({ days }: { days: CiDay[] }) {
   );
 }
 
-function SlowestJobs({ insights }: { insights: CiInsights }) {
+export function SlowestJobs({ insights }: { insights: CiInsights }) {
   const rows = insights.durations.slice(0, SLOWEST_SHOWN);
   const longest = Math.max(1, ...rows.map((row) => row.p90_seconds));
   return (
@@ -302,7 +299,7 @@ function SlowestJobs({ insights }: { insights: CiInsights }) {
   );
 }
 
-function CostlyFailures({ insights, now }: { insights: CiInsights; now: number | null }) {
+export function CostlyFailures({ insights, now }: { insights: CiInsights; now: number | null }) {
   const rows = insights.costly_failures.slice(0, LIST_SHOWN);
   return (
     <section aria-labelledby="ci-costly-title" className="panel-card flex flex-col gap-3">
@@ -338,7 +335,7 @@ function CostlyFailures({ insights, now }: { insights: CiInsights; now: number |
   );
 }
 
-function FlakyJobs({ insights, now }: { insights: CiInsights; now: number | null }) {
+export function FlakyJobs({ insights, now }: { insights: CiInsights; now: number | null }) {
   const rows = insights.flaky.slice(0, LIST_SHOWN);
   return (
     <section aria-labelledby="ci-flaky-title" className="panel-card flex flex-col gap-3">

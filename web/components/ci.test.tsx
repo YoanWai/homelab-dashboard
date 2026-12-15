@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import type { CiJob, CiResult } from "@/lib/ci";
-import { CiBadge, CiSection } from "./ci";
+import type { CiInsights, CiJob, CiResult } from "@/lib/ci";
+import { CiBadge, CiSection, CostlyFailures, FlakyJobs, SlowestJobs } from "./ci";
 
 const hostile = "<img src=x onerror=alert(1)>";
 
@@ -71,4 +71,27 @@ test("renders hostile CI text as plain text and links only to GitHub", () => {
   expect(markup).toContain('href="https://github.com/acme/widgets/actions/runs/2" target="_blank" rel="noopener noreferrer"');
   expect(markup).toContain("1 of 2 runners busy");
   expect(markup).toContain("PR #14");
+});
+
+test("renders hostile insight text as plain text and drops non GitHub links", () => {
+  const ref = { repo: hostile, workflow: "<b>wf</b>", job: hostile, branch: hostile, pr: 0, title: hostile, runner: hostile };
+  const insights: CiInsights = {
+    days: [],
+    durations: [{ repo: hostile, workflow: "<b>wf</b>", job: hostile, median_seconds: 60, p90_seconds: 90, runs: 3 }],
+    costly_failures: [{ ...ref, url: "javascript:alert(4)", finished_at: 900, duration_seconds: 120 }],
+    flaky: [{ ...ref, url: "https://github.com.evil.example/x", sha: "<i>sha</i>", failures: 2, first_failure_at: 800, recovered_at: 900 }],
+  };
+  const markup = renderToStaticMarkup(
+    <>
+      <SlowestJobs insights={insights} />
+      <CostlyFailures insights={insights} now={1000} />
+      <FlakyJobs insights={insights} now={1000} />
+    </>,
+  );
+  expect(markup).not.toContain("<img");
+  expect(markup).not.toContain("<b>");
+  expect(markup).not.toContain("<i>");
+  expect(markup).not.toContain("<a ");
+  expect(markup).toContain("&lt;img src=x onerror=alert(1)&gt;");
+  expect(markup).toContain("2 failures");
 });

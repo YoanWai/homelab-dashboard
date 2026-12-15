@@ -110,12 +110,32 @@ export function stepSegments(job: CiJob): StepSegment[] {
 
 export const refLabel = ({ branch, pr }: { branch: string; pr: number }) => (pr > 0 ? `PR #${pr}` : branch);
 
-export const githubHref = (url: string) => (url.startsWith("https://github.com/") ? url : null);
+export function githubHref(url: string): string | null {
+  if (!URL.canParse(url)) return null;
+  const parsed = new URL(url);
+  return parsed.protocol === "https:" && parsed.origin === "https://github.com" ? parsed.href : null;
+}
 
 export function passRate(days: { passed: number; failed: number }[]): number | null {
   const passed = days.reduce((sum, day) => sum + day.passed, 0);
   const decided = passed + days.reduce((sum, day) => sum + day.failed, 0);
   return decided === 0 ? null : passed / decided;
+}
+
+export function passRateCaption(days: { jobs: number; passed: number; failed: number }[]): string {
+  const decided = days.reduce((sum, day) => sum + day.passed + day.failed, 0);
+  const other = days.reduce((sum, day) => sum + day.jobs, 0) - decided;
+  const rate = passRate(days);
+  const otherText = other > 0 ? `${other} cancelled or unknown` : "";
+  if (rate === null) return otherText ? `No passed or failed jobs, ${otherText}` : "No finished jobs yet";
+  const caption = `${Math.round(rate * 100)}% of ${decided} decided ${decided === 1 ? "job" : "jobs"}`;
+  return otherText ? `${caption}, ${otherText}` : caption;
+}
+
+export function dayCounts(day: CiDay): string {
+  const other = day.jobs - day.passed - day.failed;
+  const counts = `${day.jobs} ${day.jobs === 1 ? "job" : "jobs"}, ${day.passed} passed, ${day.failed} failed`;
+  return other > 0 ? `${counts}, ${other} cancelled or unknown` : counts;
 }
 
 export function snapshotLine(snapshot: CiSnapshot, nowSeconds: number | null): { tone: "fresh" | "stale" | "error" | "waiting"; text: string } | null {
