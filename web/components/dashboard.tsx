@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertBadge, AlertsPanel } from "@/components/alerts";
+import { CiBadge, CiSection } from "@/components/ci";
 import { ContainersSection, containerRowId } from "@/components/containers";
 import { CustomCardsSection } from "@/components/custom-cards";
 import { ChecksCard, HeartbeatsCard } from "@/components/heartbeats";
@@ -17,6 +18,7 @@ import {
   type ContainersSnapshot,
 } from "@/lib/containers";
 import type { AlertsSnapshot, ChecksSnapshot, Heartbeat } from "@/lib/alerts";
+import type { CiSnapshot } from "@/lib/ci";
 import type { CustomCardsSnapshot } from "@/lib/custom-cards";
 import { formatBytes, formatBytesPerSecond, formatLoad, formatPercent } from "@/lib/format";
 import { useTweened } from "@/lib/motion";
@@ -42,6 +44,7 @@ const DISK_LINES: StripLine[] = [
   { name: SERIES.diskWrite, color: PALETTE.jadeSoft },
 ];
 const STATUS_POLL_MILLISECONDS = 15_000;
+const CI_POLL_MILLISECONDS = 10_000;
 const formatShortBytes = (value: number) => formatBytes(value).replace(/\.0 /, " ");
 const formatShortRate = (value: number) => formatShortBytes(value) + "/s";
 
@@ -129,6 +132,7 @@ export function Dashboard({
   const heartbeats = usePolled<Heartbeat[]>("/api/heartbeats", STATUS_POLL_MILLISECONDS, "Could not refresh heartbeats. Showing the last known state.");
   const checks = usePolled<ChecksSnapshot>("/api/checks", STATUS_POLL_MILLISECONDS, "Could not refresh host checks. Showing the last known results.");
   const customCards = usePolled<CustomCardsSnapshot>("/api/custom-cards", STATUS_POLL_MILLISECONDS, "Could not refresh cards. Showing the last known cards.");
+  const ci = usePolled<CiSnapshot>("/api/ci", CI_POLL_MILLISECONDS, "Could not refresh CI runners. Showing the last known state.");
   const hasHeartbeats = (heartbeats.data?.length ?? 0) > 0;
   const hasChecks = checks.data?.configured === true;
   const { snapshot, refreshError } = useContainers(initialContainers);
@@ -217,6 +221,7 @@ export function Dashboard({
         </div>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           {alerts.data && <AlertBadge snapshot={alerts.data} />}
+          {ci.data?.configured && <CiBadge snapshot={ci.data} />}
           <LiveStatus connection={connection} lastEventAt={lastEventAt} />
         </div>
       </header>
@@ -252,6 +257,12 @@ export function Dashboard({
       {customCards.data?.configured && (
         <div className="intro-rise [animation-delay:620ms]">
           <CustomCardsSection snapshot={customCards.data} error={customCards.error} />
+        </div>
+      )}
+
+      {ci.data?.configured && (
+        <div className="intro-rise [animation-delay:660ms]">
+          <CiSection snapshot={ci.data} error={ci.error} />
         </div>
       )}
 

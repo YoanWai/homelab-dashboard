@@ -1,0 +1,145 @@
+import { expect, test } from "vitest";
+import {
+  busyHeadline,
+  formatDuration,
+  githubHref,
+  liveElapsed,
+  passRate,
+  refLabel,
+  runnerGroups,
+  snapshotLine,
+  stepSegments,
+  timeLeft,
+  type CiJob,
+  type CiRunner,
+  type CiSnapshot,
+} from "./ci";
+
+const job = (overrides: Partial<CiJob> = {}): CiJob => ({
+  job_id: "j",
+  job: "check",
+  repo: "acme/widgets",
+  workflow: "CI",
+  branch: "main",
+  pr: 0,
+  sha: "abc",
+  title: "fix: things",
+  url: "",
+  run_id: 1,
+  attempt: 1,
+  started_at: 900,
+  elapsed_seconds: 100,
+  expected_seconds: 180,
+  steps: [],
+  steps_done: 0,
+  steps_total: 0,
+  current_step: "",
+  ...overrides,
+});
+
+const runner = (name: string, scope: string, status: CiRunner["status"] = "idle"): CiRunner => ({
+  id: `id-${name}`,
+  name,
+  scope,
+  status,
+  job: null,
+  last: null,
+});
+
+const snapshot = (overrides: Partial<CiSnapshot> = {}): CiSnapshot => ({
+  configured: true,
+  stale: false,
+  error: null,
+  taken_at: 1000,
+  runners: [],
+  recent: [],
+  ...overrides,
+});
+
+test("groups runners by scope with natural name order", () => {
+  const groups = runnerGroups([runner("acme-10", "acme"), runner("docs", "acme/docs"), runner("acme-2", "acme"), runner("x", "")]);
+  expect(groups.map((group) => group.scope)).toEqual(["", "acme", "acme/docs"]);
+  expect(groups[1].runners.map((item) => item.name)).toEqual(["acme-2", "acme-10"]);
+});
+
+test("counts busy runners for the header", () => {
+  expect(busyHeadline([])).toBe("No runners");
+  expect(busyHeadline([runner("a", "s", "busy")])).toBe("1 of 1 runner busy");
+  expect(busyHeadline([runner("a", "s", "busy"), runner("b", "s", "busy"), runner("c", "s")])).toBe("2 of 3 runners busy");
+  expect(busyHeadline([runner("a", "s"), runner("b", "s", "offline")])).toBe("0 of 2 runners busy, 1 offline");
+});
+
+test("elapsed keeps counting from the snapshot unless it is stale", () => {
+  expect(liveElapsed(job(), 1000, 1012, false)).toBe(112);
+  expect(liveElapsed(job(), 1000, 1012, true)).toBe(100);
+  expect(liveElapsed(job(), 1000, null, false)).toBe(100);
+  expect(liveElapsed(job(), 1000, 990, false)).toBe(100);
+  expect(liveElapsed(job({ elapsed_seconds: null }), 1000, 1012, false)).toBeNull();
+});
+
+test("time left compares elapsed with the usual duration", () => {
+  expect(timeLeft(100, 180)).toEqual({ over: false, text: "about 1 m 20 s left" });
+  expect(timeLeft(200, 180)).toEqual({ over: true, text: "20 s over usual" });
+  expect(timeLeft(100, null)).toBeNull();
+  expect(timeLeft(null, 180)).toBeNull();
+});
+
+test("formats durations for a timing board", () => {
+  expect(formatDuration(0)).toBe("0 s");
+  expect(formatDuration(42.6)).toBe("42 s");
+  expect(formatDuration(185)).toBe("3 m 05 s");
+  expect(formatDuration(3725)).toBe("1 h 02 m");
+  expect(formatDuration(-5)).toBe("0 s");
+});
+
+test("step segments mark done, failed, current and pending", () => {
+  const steps = [
+    { name: "a", status: "completed", conclusion: "success", duration_seconds: 1 },
+    { name: "b", status: "completed", conclusion: "failure", duration_seconds: 1 },
+    { name: "c", status: "in_progress", conclusion: "", duration_seconds: null },
+    { name: "d", status: "pending", conclusion: "", duration_seconds: null },
+  ] as CiJob["steps"];
+  expect(stepSegments(job({ steps, steps_done: 3, steps_total: 4, current_step: "c" }))).toEqual(["done", "failed", "current", "pending"]);
+  expect(stepSegments(job({ steps: [], steps_done: 2, steps_total: 5 }))).toEqual(["done", "current", "pending", "pending", "pending"]);
+  expect(stepSegments(job({ steps_done: 0, steps_total: 0 }))).toEqual([]);
+  expect(stepSegments(job({ steps_done: 9, steps_total: 4 }))).toEqual(["done", "done", "done", "current"]);
+  expect(stepSegments(job({ steps_done: 30, steps_total: 200 }))).toHaveLength(0);
+});
+
+test("a pull request number wins over the branch", () => {
+  expect(refLabel({ branch: "feat/x", pr: 14 })).toBe("PR #14");
+  expect(refLabel({ branch: "main", pr: 0 })).toBe("main");
+  expect(refLabel({ branch: "", pr: 0 })).toBe("");
+});
+
+test("links only to GitHub", () => {
+  expect(githubHref("https://github.com/acme/widgets/actions/runs/1")).toBe("https://github.com/acme/widgets/actions/runs/1");
+  expect(githubHref("")).toBeNull();
+  expect(githubHref("javascript:alert(1)")).toBeNull();
+  expect(githubHref("https://github.com.evil.example/x")).toBeNull();
+  expect(githubHref("http://github.com/acme")).toBeNull();
+});
+
+test("pass rate ignores cancelled runs and empty days", () => {
+  expect(passRate([{ passed: 3, failed: 1 }])).toBe(0.75);
+  expect(passRate([{ passed: 0, failed: 0 }])).toBeNull();
+  expect(passRate([{ passed: 2, failed: 0 }, { passed: 0, failed: 2 }])).toBe(0.5);
+});
+
+test("explains the snapshot state", () => {
+  expect(snapshotLine(snapshot(), 1004)).toEqual({ tone: "fresh", text: "Snapshot 4 s old" });
+  expect(snapshotLine(snapshot(), null)).toBeNull();
+  expect(snapshotLine(snapshot({ stale: true }), 1300)).toEqual({
+    tone: "stale",
+    text: "The runner snapshot is 5 min old. Showing the last view. Is runrack still writing it?",
+  });
+  expect(snapshotLine(snapshot({ stale: true, error: "UnsupportedSchema" }), 1010)).toEqual({
+    tone: "stale",
+    text: "The runner snapshot cannot be read (UnsupportedSchema). Showing the last view.",
+  });
+  expect(snapshotLine(snapshot({ stale: true, error: "FileNotFoundError", taken_at: null }), 1010)).toEqual({
+    tone: "error",
+    text: "The runner snapshot cannot be read (FileNotFoundError).",
+  });
+  expect(snapshotLine(snapshot({ stale: true, taken_at: null }), 1010)).toEqual({ tone: "waiting", text: "Waiting for the first runner snapshot." });
+});
