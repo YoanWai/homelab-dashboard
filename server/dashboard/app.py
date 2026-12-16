@@ -299,7 +299,11 @@ def create_app(
     def container_action(name: str, verb: ContainerVerb, viewer: Annotated[Viewer, Depends(signed_in)]) -> dict[str, bool]:
         if actions is None or name not in actions.containers:
             raise HTTPException(status_code=403, detail="this container is not on the actions list")
-        return perform(lambda: actions.container(viewer.name, name, verb))
+        done = perform(lambda: actions.container(viewer.name, name, verb))
+        for plugin in plugins:
+            if plugin.name == "containers":
+                plugin.collect(time.time())
+        return done
 
     @app.post("/api/ci/runs/{run_id}/{verb}")
     def ci_action(

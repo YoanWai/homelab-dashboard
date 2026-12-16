@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from dashboard import actions
 from dashboard.app import create_app
 from dashboard.auth import SESSION_COOKIE, hash_password
+from dashboard.plugins.base import CardSpec
 from dashboard.settings import ActionSettings, AuthSettings, Settings
 from dashboard.storage import Store
 
@@ -57,8 +58,24 @@ def docker():
         server.server_close()
 
 
+class CountingContainers:
+    name = "containers"
+    every_seconds = 3600
+    card = CardSpec(plugin="containers", type="containers", title="Containers", series=[])
+    collected = 0
+
+    def collect(self, now):
+        self.collected += 1
+        return []
+
+
 @pytest.fixture
-def client(tmp_path, docker):
+def containers():
+    return CountingContainers()
+
+
+@pytest.fixture
+def client(tmp_path, docker, containers):
     (tmp_path / "hash").write_text(hash_password("a long password"))
     (tmp_path / "token").write_text("github-secret\n")
     store = Store(tmp_path / "d.db")
@@ -69,11 +86,17 @@ def client(tmp_path, docker):
         auth=AuthSettings(password_hash_file=tmp_path / "hash", guest_hosts=["localhost:1"]),
         actions=ActionSettings(docker_socket=docker.path, containers=["web-1"], github_token_file=tmp_path / "token"),
     )
-    with TestClient(create_app(settings, [], store)) as client:
+    with TestClient(create_app(settings, [containers], store)) as client:
         token = client.post("/api/login", json={"password": "a long password"}, headers=SITE).cookies[SESSION_COOKIE]
         client.cookies.clear()
         client.signed_in = {**SITE, "cookie": f"{SESSION_COOKIE}={token}"}
         yield client
+
+
+def test_the_container_list_is_read_again_after_an_action(client, containers):
+    before = containers.collected
+    client.post("/api/containers/web-1/stop", headers=client.signed_in)
+    assert containers.collected == before + 1
 
 
 def test_listed_container_is_restarted_and_logged(client, docker):

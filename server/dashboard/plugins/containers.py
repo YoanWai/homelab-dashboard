@@ -1,6 +1,7 @@
 import errno
 import logging
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -149,12 +150,17 @@ class ContainersPlugin:
         self.socket_path = socket_path
         self.cgroup_root = cgroup_root
         self.proc_root = proc_root
+        self._collecting = threading.Lock()
         self._previous: dict[str, Sample] = {}
         self._warned_missing_scope: set[str] = set()
         self._available: bool | None = None
         self._snapshot: dict = {"available": False, "error": "not collected yet", "error_kind": None, "containers": []}
 
     def collect(self, now: float) -> list[Point]:
+        with self._collecting:
+            return self._collect(now)
+
+    def _collect(self, now: float) -> list[Point]:
         try:
             containers = list_containers(self.socket_path, port_label=self.port_label)
             observed_at = time.time()

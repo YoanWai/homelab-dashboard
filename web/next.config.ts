@@ -19,10 +19,7 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
-    return [
-      { source: "/api/:path*", destination: `${pythonUrl}/api/:path*` },
-      { source: "/ping/:path*", destination: `${pythonUrl}/ping/:path*` },
-    ];
+    return [{ source: "/api/:path*", destination: `${pythonUrl}/api/:path*` }];
   },
   turbopack: {
     rules: {
