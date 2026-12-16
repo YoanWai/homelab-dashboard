@@ -276,7 +276,7 @@ function ContainerItem({
           </span>
         </span>
         {running && (
-          <span className="grid grid-cols-3 gap-4 [grid-area:metrics]">
+          <span className="grid grid-cols-2 gap-4 [grid-area:metrics] sm:grid-cols-3">
             <Metric label="CPU" value={cpu === undefined ? "..." : formatCpuShare(cpu)}>
               <Sparkline data={data} name={series.cpu} color={PALETTE.aurora} minimumMax={5} />
             </Metric>
@@ -284,9 +284,9 @@ function ContainerItem({
               <Sparkline data={data} name={series.memory} color={PALETTE.ember} minimumMax={1024 ** 2} fromLowest />
             </Metric>
             {networkLabel ? (
-              <span className="flex min-w-0 items-center truncate text-xs text-dim">{networkLabel}</span>
+              <span className="col-span-2 flex min-w-0 items-center text-xs text-dim sm:col-span-1 sm:truncate">{networkLabel}</span>
             ) : (
-              <span className="flex min-w-0 flex-col justify-center gap-0.5 text-xs tabular-nums">
+              <span className="col-span-2 flex min-w-0 flex-row gap-4 text-xs tabular-nums sm:col-span-1 sm:flex-col sm:justify-center sm:gap-0.5">
                 <span className="truncate text-signal">In {receive === undefined ? "..." : formatShortRate(receive)}</span>
                 <span className="truncate text-signal-soft">Out {transmit === undefined ? "..." : formatShortRate(transmit)}</span>
               </span>
