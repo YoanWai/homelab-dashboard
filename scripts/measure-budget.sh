@@ -34,7 +34,7 @@ for ((i = 0; i < samples; i++)); do
 done
 db_end=$(db_bytes)
 
-echo "container: $container, ${minutes} min, ${samples} samples, $(TZ=Asia/Jerusalem date '+%Y-%m-%d %H:%M')"
+echo "container: $container, ${minutes} min, ${samples} samples, $(date '+%Y-%m-%d %H:%M')"
 awk -F'|' '
   { sub(/%/, "", $1); sum += $1; if ($1 + 0 > peak) peak = $1 + 0; split($2, m, " "); mem = m[1]; sub(/MiB/, "", mem); if (mem + 0 > memPeak) memPeak = mem + 0; last = mem }
   END { printf "cpu avg %.2f%%, peak %.2f%% (of one core)\ncontainer mem peak %.1f MiB, final %.1f MiB\n", sum / NR, peak, memPeak, last }' "$cpu_file"
