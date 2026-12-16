@@ -54,6 +54,28 @@ class AlertSettings(BaseModel):
         return self
 
 
+class CloudflareAccessSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    team_domain: str = Field(pattern=r"^[a-z0-9-]+\.cloudflareaccess\.com$")
+    audience: str = Field(min_length=1)
+    emails: list[str] = Field(min_length=1)
+
+
+class AuthSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    cloudflare_access: CloudflareAccessSettings | None = None
+    password_hash_file: Path | None = None
+    guest_hosts: list[str] = []
+
+    @model_validator(mode="after")
+    def require_a_login(self) -> "AuthSettings":
+        if self.cloudflare_access is None and self.password_hash_file is None:
+            raise ValueError("auth needs cloudflare_access or password_hash_file")
+        return self
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -67,6 +89,7 @@ class Settings(BaseModel):
     flush_seconds: int = 10
     python_port: int = 8001
     plugins: list[str] = ["server"]
+    auth: AuthSettings | None = None
     alerts: AlertSettings | None = None
     heartbeats: list[HeartbeatSpec] = []
     checks_file: Path | None = None

@@ -74,6 +74,7 @@ class Store:
             "branch TEXT NOT NULL, pr INTEGER NOT NULL, sha TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, "
             "PRIMARY KEY(job_id, runner_key, run_id, attempt, job, finished_at))"
         )
+        self._db.execute("CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY, expires_at REAL NOT NULL)")
         self._db.execute("CREATE INDEX IF NOT EXISTS ci_results_finished_at ON ci_results(finished_at)")
         self._db.execute("CREATE INDEX IF NOT EXISTS container_events_ts ON container_events(ts)")
         self._db.execute("CREATE INDEX IF NOT EXISTS pings_name_ts ON pings(name, ts)")
@@ -203,6 +204,20 @@ class Store:
         with self._lock:
             rows = self._db.execute(query + (" LIMIT ?" if limit else ""), (since, limit) if limit else (since,)).fetchall()
         return [{column: value for column, value in zip(CI_COLUMNS, row) if column != "runner_key"} for row in rows]
+
+    def session_add(self, key: str, expires_at: float, now: float) -> None:
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
+            self._db.execute("INSERT INTO sessions(key, expires_at) VALUES (?, ?)", (key, expires_at))
+
+    def session_valid(self, key: str, now: float) -> bool:
+        with self._lock:
+            row = self._db.execute("SELECT 1 FROM sessions WHERE key = ? AND expires_at > ?", (key, now)).fetchone()
+        return row is not None
+
+    def session_remove(self, key: str) -> None:
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM sessions WHERE key = ?", (key,))
 
     def heartbeat_token(self, name: str, new_token: str) -> str:
         with self._lock, self._db:

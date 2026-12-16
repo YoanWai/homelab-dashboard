@@ -107,7 +107,7 @@ function IntervalStrip({ heartbeat }: { heartbeat: Heartbeat }) {
   );
 }
 
-function HeartbeatItem({ heartbeat, now, origin }: { heartbeat: Heartbeat; now: number | null; origin: string }) {
+function HeartbeatItem({ heartbeat, now, origin, canCopy }: { heartbeat: Heartbeat; now: number | null; origin: string; canCopy: boolean }) {
   const tone = heartbeat.state;
   return (
     <li className="flex flex-col gap-3 border-t border-line/70 py-4 first:border-t-0 first:pt-0 last:pb-0">
@@ -132,13 +132,13 @@ function HeartbeatItem({ heartbeat, now, origin }: { heartbeat: Heartbeat; now: 
           {origin}
           {MASKED_PING_PATH}
         </code>
-        <CopyPingUrl name={heartbeat.name} />
+        {canCopy && <CopyPingUrl name={heartbeat.name} />}
       </div>
     </li>
   );
 }
 
-export function HeartbeatsCard({ heartbeats, error }: { heartbeats: Heartbeat[]; error: string | null }) {
+export function HeartbeatsCard({ heartbeats, error, canCopy }: { heartbeats: Heartbeat[]; error: string | null; canCopy: boolean }) {
   const now = useNowSeconds();
   const upCount = heartbeats.filter((item) => item.state === "up").length;
   return (
@@ -154,7 +154,7 @@ export function HeartbeatsCard({ heartbeats, error }: { heartbeats: Heartbeat[];
       {error && <p className="pb-3 text-sm text-ember">{error}</p>}
       <ul>
         {heartbeats.map((heartbeat) => (
-          <HeartbeatItem key={heartbeat.name} heartbeat={heartbeat} now={now} origin={window.location.origin} />
+          <HeartbeatItem key={heartbeat.name} heartbeat={heartbeat} now={now} origin={window.location.origin} canCopy={canCopy} />
         ))}
       </ul>
     </section>

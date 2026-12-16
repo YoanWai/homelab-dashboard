@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertBadge, AlertsPanel } from "@/components/alerts";
 import { CiBadge, CiSection } from "@/components/ci";
 import { ContainersSection, containerRowId } from "@/components/containers";
 import { CustomCardsSection } from "@/components/custom-cards";
 import { ChecksCard, HeartbeatsCard } from "@/components/heartbeats";
+import { SignOut } from "@/components/sign-in";
 import { Orrery, type Satellite } from "@/components/orrery";
 import { Readouts } from "@/components/readouts";
 import { StripChart, type StripLine } from "@/components/strip-chart";
@@ -24,6 +26,7 @@ import { formatBytes, formatBytesPerSecond, formatLoad, formatPercent } from "@/
 import { useTweened } from "@/lib/motion";
 import { PALETTE } from "@/lib/palette";
 import { latestValue, SERIES, type SeriesData } from "@/lib/series";
+import type { Viewer } from "@/lib/session";
 import { useContainers, useLiveSeries, usePolled, type ConnectionState } from "@/lib/use-live-series";
 
 const WINDOWS = [
@@ -116,12 +119,18 @@ function RateLines({ first, second, labels, classes }: { first?: number; second?
 
 export function Dashboard({
   host,
+  viewer,
+  offerSignIn,
+  canCopyPingUrls,
   seriesNames,
   initial,
   initialWindowSeconds,
   initialContainers,
 }: {
   host: string;
+  viewer: Viewer;
+  offerSignIn: boolean;
+  canCopyPingUrls: boolean;
   seriesNames: string[];
   initial: SeriesData;
   initialWindowSeconds: number;
@@ -223,6 +232,12 @@ export function Dashboard({
           {alerts.data && <AlertBadge snapshot={alerts.data} />}
           {ci.data?.configured && <CiBadge snapshot={ci.data} />}
           <LiveStatus connection={connection} lastEventAt={lastEventAt} />
+          {viewer.method === "password" && <SignOut />}
+          {offerSignIn && (
+            <Link href="/?sign-in" className="text-sm text-dim underline-offset-4 hover:text-mist hover:underline">
+              Sign in
+            </Link>
+          )}
         </div>
       </header>
 
@@ -247,7 +262,7 @@ export function Dashboard({
           {!alerts.missing && <AlertsPanel snapshot={alerts.data} error={alerts.error} />}
           {(hasHeartbeats || hasChecks) && (
             <div className="flex flex-col gap-6">
-              {heartbeats.data && hasHeartbeats && <HeartbeatsCard heartbeats={heartbeats.data} error={heartbeats.error} />}
+              {heartbeats.data && hasHeartbeats && <HeartbeatsCard heartbeats={heartbeats.data} error={heartbeats.error} canCopy={canCopyPingUrls} />}
               {checks.data && hasChecks && <ChecksCard snapshot={checks.data} error={checks.error} />}
             </div>
           )}

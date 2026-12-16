@@ -7,6 +7,7 @@ from dashboard.launcher import log, read_python_port, run_processes
 
 GRACEFUL_SHUTDOWN_SECONDS = 3
 BUILT_PYTHON_PORT = 8001
+MIN_PASSWORD_CHARS = 10
 
 
 def main() -> None:
@@ -20,7 +21,23 @@ def main() -> None:
             sys.exit(1)
         launch_stack(sys.argv[3], python_port)
         return
+    if sys.argv[1:] == ["hash-password"]:
+        print_password_hash()
+        return
     serve()
+
+
+def print_password_hash() -> None:
+    import getpass
+
+    from dashboard.auth import hash_password
+
+    password = getpass.getpass("Password: ")
+    if len(password) < MIN_PASSWORD_CHARS:
+        sys.exit(f"use at least {MIN_PASSWORD_CHARS} characters")
+    if getpass.getpass("Again: ") != password:
+        sys.exit("the passwords differ")
+    print(hash_password(password))
 
 
 def serve() -> None:

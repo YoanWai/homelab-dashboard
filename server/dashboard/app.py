@@ -8,10 +8,20 @@ from contextlib import asynccontextmanager
 
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from dashboard.alerts.engine import AlertEngine, build_engine
+from dashboard.auth import (
+    MAX_PASSWORD_CHARS,
+    SESSION_COOKIE,
+    SESSION_SECONDS,
+    Authenticator,
+    AuthMiddleware,
+    TooManyAttempts,
+    Viewer,
+    session_token,
+)
 from dashboard.heartbeats import HeartbeatRegistry
 from dashboard.live import Hub
 from dashboard.plugins import build_plugins
@@ -108,12 +118,66 @@ def create_app(
         finally:
             store.close()
 
-    app = FastAPI(lifespan=lifespan)
+    authenticator = Authenticator(settings.auth, store)
+    if not authenticator.configured:
+        logger.warning("auth is not configured, anyone who can reach the dashboard can read it")
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(AuthMiddleware, authenticator=authenticator)
     app.state.alert_engine = engine
+
+    def signed_in(request: Request) -> Viewer:
+        viewer = request.state.viewer
+        if authenticator.configured and not viewer.signed_in:
+            raise HTTPException(status_code=403, detail="sign in to do this")
+        return viewer
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
-        return {"status": "ok", "host": settings.host}
+        return {"status": "ok"}
+
+    @app.get("/api/session")
+    def session(request: Request) -> dict:
+        viewer = request.state.viewer
+        return {
+            "host": settings.host if viewer else None,
+            "viewer": viewer and {"name": viewer.name, "method": viewer.method},
+            "password_login": authenticator.password is not None,
+            "login_required": authenticator.configured,
+        }
+
+    @app.post("/api/login")
+    def login(
+        request: Request,
+        response: Response,
+        password: Annotated[str, Body(embed=True, max_length=MAX_PASSWORD_CHARS)],
+    ) -> dict[str, bool]:
+        if authenticator.password is None:
+            raise HTTPException(status_code=404, detail="password login is off")
+        try:
+            token = authenticator.password.login(password, time.time())
+        except TooManyAttempts as error:
+            wait = str(int(error.wait_seconds) + 1)
+            raise HTTPException(status_code=429, detail="too many attempts", headers={"Retry-After": wait}) from error
+        if token is None:
+            raise HTTPException(status_code=401, detail="wrong password")
+        response.set_cookie(
+            SESSION_COOKIE,
+            token,
+            max_age=SESSION_SECONDS,
+            httponly=True,
+            samesite="strict",
+            secure=request.headers.get("x-forwarded-proto", "http").startswith("https"),
+        )
+        return {"ok": True}
+
+    @app.post("/api/logout")
+    def logout(request: Request, response: Response) -> dict[str, bool]:
+        token = session_token(request.headers)
+        if authenticator.password and token:
+            authenticator.password.logout(token)
+        response.delete_cookie(SESSION_COOKIE)
+        return {"ok": True}
 
     @app.get("/api/cards")
     def cards() -> list[CardSpec]:
@@ -202,7 +266,7 @@ def create_app(
     def heartbeat_list() -> list[dict]:
         return [dataclasses.asdict(status) for status in heartbeats.states(time.time())]
 
-    @app.get("/api/heartbeats/{name}/url")
+    @app.get("/api/heartbeats/{name}/url", dependencies=[Depends(signed_in)])
     def heartbeat_url(name: str) -> dict[str, str]:
         if name not in heartbeats.specs:
             raise HTTPException(status_code=404, detail="unknown heartbeat")

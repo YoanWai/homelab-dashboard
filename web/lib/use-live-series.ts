@@ -9,6 +9,7 @@ import {
   type ContainersSnapshot,
 } from "@/lib/containers";
 import { fetchSeriesWindow, type SeriesData } from "@/lib/series";
+import { apiFetch } from "@/lib/session";
 
 const RETRY_MILLISECONDS = 5000;
 const CONTAINERS_POLL_MILLISECONDS = 10_000;
@@ -126,7 +127,7 @@ export function useContainers(initial: ContainersSnapshot | null) {
       if (inFlight) return;
       inFlight = true;
       try {
-        const response = await fetch("/api/containers", { cache: "no-store", signal: controller.signal });
+        const response = await apiFetch("/api/containers", { signal: controller.signal });
         if (!response.ok) throw new Error(`containers responded ${response.status}`);
         setSnapshot(await response.json());
         setRefreshError(null);
@@ -182,7 +183,7 @@ export function usePolled<T>(path: string, intervalMs: number, failureMessage: s
       if (inFlight) return;
       inFlight = true;
       try {
-        const response = await fetch(path, { cache: "no-store", signal: controller.signal });
+        const response = await apiFetch(path, { signal: controller.signal });
         if (response.status === 404) {
           setState({ data: null, error: null, missing: true });
           return;

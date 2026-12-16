@@ -1,45 +1,55 @@
+import { headers } from "next/headers";
 import { Dashboard } from "@/components/dashboard";
+import { SignIn } from "@/components/sign-in";
 import { containerSeries, isRunning, SPARKLINE_SECONDS, type ContainersSnapshot } from "@/lib/containers";
 import { fetchSeriesWindow, type CardSpec } from "@/lib/series";
+import { forwardedHeaders, type Session } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 const PYTHON_URL = process.env.PYTHON_URL ?? "http://127.0.0.1:8001";
 const INITIAL_WINDOW_SECONDS = 3600;
 
-async function fetchJson<T>(path: string): Promise<T> {
-  const response = await fetch(`${PYTHON_URL}${path}`, { cache: "no-store" });
-  if (!response.ok) {
-    throw new Error(`${path} responded ${response.status}`);
+export default async function Home({ searchParams }: PageProps<"/">) {
+  const init: RequestInit = { cache: "no-store", headers: forwardedHeaders(await headers()) };
+
+  async function fetchJson<T>(path: string): Promise<T> {
+    const response = await fetch(`${PYTHON_URL}${path}`, init);
+    if (!response.ok) {
+      throw new Error(`${path} responded ${response.status}`);
+    }
+    return response.json();
   }
-  return response.json();
-}
 
-async function fetchContainers(cards: CardSpec[]): Promise<ContainersSnapshot | null> {
-  return cards.some((card) => card.plugin === "containers") ? fetchJson<ContainersSnapshot>("/api/containers") : null;
-}
+  const session = await fetchJson<Session>("/api/session");
+  const guest = session.viewer?.method === "guest";
+  const wantsSignIn = guest && session.password_login && "sign-in" in (await searchParams);
+  if (session.viewer === null || session.host === null || wantsSignIn) {
+    return <SignIn passwordLogin={session.password_login} />;
+  }
 
-export default async function Home() {
-  const [cards, health] = await Promise.all([
-    fetchJson<CardSpec[]>("/api/cards"),
-    fetchJson<{ host: string }>("/api/health"),
-  ]);
+  const cards = await fetchJson<CardSpec[]>("/api/cards");
   const seriesNames = cards.flatMap((card) => card.series);
-  const containers = await fetchContainers(cards);
+  const containers = cards.some((card) => card.plugin === "containers")
+    ? await fetchJson<ContainersSnapshot>("/api/containers")
+    : null;
   const sparklineNames = (containers?.containers ?? []).filter(isRunning).flatMap((row) => {
     const series = containerSeries(row.name);
     return [series.cpu, series.memory];
   });
   const [hostHistory, sparklineHistory] = await Promise.all([
-    fetchSeriesWindow(PYTHON_URL, seriesNames, INITIAL_WINDOW_SECONDS, { cache: "no-store" }),
-    fetchSeriesWindow(PYTHON_URL, sparklineNames, SPARKLINE_SECONDS, { cache: "no-store" }),
+    fetchSeriesWindow(PYTHON_URL, seriesNames, INITIAL_WINDOW_SECONDS, init),
+    fetchSeriesWindow(PYTHON_URL, sparklineNames, SPARKLINE_SECONDS, init),
   ]);
   const initial = { ...hostHistory, ...sparklineHistory };
 
   return (
     <main>
       <Dashboard
-        host={health.host}
+        host={session.host}
+        viewer={session.viewer}
+        offerSignIn={guest && session.password_login}
+        canCopyPingUrls={!guest || !session.login_required}
         seriesNames={seriesNames}
         initial={initial}
         initialWindowSeconds={INITIAL_WINDOW_SECONDS}

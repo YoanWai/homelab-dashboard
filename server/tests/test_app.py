@@ -42,7 +42,7 @@ def client(tmp_path, store, hub):
 
 
 def test_health(client):
-    assert client.get("/api/health").json() == {"status": "ok", "host": "test-host"}
+    assert client.get("/api/health").json() == {"status": "ok"}
 
 
 def test_cards_lists_server_card(client):
