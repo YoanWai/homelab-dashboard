@@ -47,7 +47,7 @@ One self-hosted dashboard for a home server. It shows host metrics with history,
 | Container CPU | under 1% of one core |
 | SQLite size after one year | under 1 GB |
 
-Measured results are in [budget-m1.md](budget-m1.md), [budget-m2.md](budget-m2.md), [budget-m3.md](budget-m3.md), [budget-m4.md](budget-m4.md) and [budget-m5.md](budget-m5.md).
+Measured results are in [budget-m1.md](budget-m1.md), [budget-m2.md](budget-m2.md), [budget-m3.md](budget-m3.md), [budget-m4.md](budget-m4.md), [budget-m5.md](budget-m5.md) and [budget-m7.md](budget-m7.md).
 
 ## Customization
 

@@ -221,18 +221,18 @@ Local dev: run `PYTHONPATH=server uv run python -m dashboard serve --config dash
 
 ## Resource budget
 
-Measured on a home server (Ubuntu, amd64 laptop, 16 cores, 15.6 GB RAM, Docker). Details in [docs/budget-m5.md](docs/budget-m5.md).
+Measured on a home server (Ubuntu, amd64 laptop, 16 cores, 15.6 GB RAM, Docker). Details in [docs/budget-m7.md](docs/budget-m7.md).
 
-Latest run (milestone 5, CI view live, 30 samples):
+Latest run (milestone 7, login and actions on, 30 samples):
 
 | Metric | Target | Measured |
 |---|---|---|
-| Python memory (launcher + API) | under 100 MB | 72.4 MB |
-| Next.js memory | under 200 MB | 59.5 MB |
-| Container CPU (average) | under 1% of one core | 0.51% (0.76% by cgroup integral) |
+| Python memory (launcher + API) | under 100 MB | 97.3 MB |
+| Next.js memory | under 200 MB | 82.6 MB |
+| Container CPU (average) | under 1% of one core | 0.73% |
 | SQLite after one year | under 1 GB | about 82 MB (estimated in [docs/budget-m2.md](docs/budget-m2.md), may be 1.5 to 2 times that) |
 
-Earlier runs are kept in [docs/budget-m1.md](docs/budget-m1.md), [docs/budget-m2.md](docs/budget-m2.md) and [docs/budget-m3.md](docs/budget-m3.md) and [docs/budget-m4.md](docs/budget-m4.md).
+Earlier runs are kept in [docs/budget-m1.md](docs/budget-m1.md), [docs/budget-m2.md](docs/budget-m2.md), [docs/budget-m3.md](docs/budget-m3.md), [docs/budget-m4.md](docs/budget-m4.md) and [docs/budget-m5.md](docs/budget-m5.md).
 
 ## Roadmap
 
