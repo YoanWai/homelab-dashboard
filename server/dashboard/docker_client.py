@@ -33,7 +33,7 @@ class ContainerInfo(BaseModel):
     labels: dict[str, str] = Field(default={}, exclude=True)
 
 
-class _UnixHTTPConnection(http.client.HTTPConnection):
+class UnixHTTPConnection(http.client.HTTPConnection):
     def __init__(self, socket_path: Path, timeout: float):
         super().__init__("localhost", timeout=timeout)
         self._socket_path = socket_path
@@ -55,7 +55,7 @@ def _published_ports(raw_ports: list[dict]) -> list[PortBinding]:
 
 
 def list_containers(socket_path: Path, timeout: float = 5.0, port_label: str | None = None) -> list[ContainerInfo]:
-    connection = _UnixHTTPConnection(socket_path, timeout)
+    connection = UnixHTTPConnection(socket_path, timeout)
     try:
         connection.request("GET", LIST_PATH)
         response = connection.getresponse()

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ActionLog, ActionsProvider } from "@/components/actions";
 import { AlertBadge, AlertsPanel } from "@/components/alerts";
 import { CiBadge, CiSection } from "@/components/ci";
 import { ContainersSection, containerRowId } from "@/components/containers";
@@ -19,13 +20,14 @@ import {
   retainPresent,
   type ContainersSnapshot,
 } from "@/lib/containers";
+import type { ActionsSnapshot } from "@/lib/actions";
 import type { AlertsSnapshot, ChecksSnapshot, Heartbeat } from "@/lib/alerts";
 import type { CiSnapshot } from "@/lib/ci";
 import type { CustomCardsSnapshot } from "@/lib/custom-cards";
-import { formatBytes, formatBytesPerSecond, formatLoad, formatPercent } from "@/lib/format";
+import { formatBytes, formatBytesPerSecond, formatLoad, formatPercent, formatPlain } from "@/lib/format";
 import { useTweened } from "@/lib/motion";
 import { PALETTE } from "@/lib/palette";
-import { latestValue, SERIES, type SeriesData } from "@/lib/series";
+import { latestValue, SERIES, type CardSpec, type SeriesData } from "@/lib/series";
 import type { Viewer } from "@/lib/session";
 import { useContainers, useLiveSeries, usePolled, type ConnectionState } from "@/lib/use-live-series";
 
@@ -46,6 +48,8 @@ const DISK_LINES: StripLine[] = [
   { name: SERIES.diskRead, color: PALETTE.jade },
   { name: SERIES.diskWrite, color: PALETTE.jadeSoft },
 ];
+const METRIC_COLORS = [PALETTE.signal, PALETTE.aurora, PALETTE.jade, PALETTE.ember];
+const ACTIONS_POLL_MILLISECONDS = 60_000;
 const STATUS_POLL_MILLISECONDS = 15_000;
 const CI_POLL_MILLISECONDS = 10_000;
 const formatShortBytes = (value: number) => formatBytes(value).replace(/\.0 /, " ");
@@ -122,6 +126,7 @@ export function Dashboard({
   viewer,
   offerSignIn,
   canCopyPingUrls,
+  metricCards,
   seriesNames,
   initial,
   initialWindowSeconds,
@@ -131,6 +136,7 @@ export function Dashboard({
   viewer: Viewer;
   offerSignIn: boolean;
   canCopyPingUrls: boolean;
+  metricCards: CardSpec[];
   seriesNames: string[];
   initial: SeriesData;
   initialWindowSeconds: number;
@@ -142,6 +148,14 @@ export function Dashboard({
   const checks = usePolled<ChecksSnapshot>("/api/checks", STATUS_POLL_MILLISECONDS, "Could not refresh host checks. Showing the last known results.");
   const customCards = usePolled<CustomCardsSnapshot>("/api/custom-cards", STATUS_POLL_MILLISECONDS, "Could not refresh cards. Showing the last known cards.");
   const ci = usePolled<CiSnapshot>("/api/ci", CI_POLL_MILLISECONDS, "Could not refresh CI runners. Showing the last known state.");
+  const actions = usePolled<ActionsSnapshot>("/api/actions", ACTIONS_POLL_MILLISECONDS, "Could not refresh actions.");
+  const metricCharts = useMemo(
+    () =>
+      metricCards
+        .flatMap((card) => card.series.map((name) => ({ name, title: `${card.title}, ${name.slice(card.plugin.length + 1)}` })))
+        .map(({ name, title }, index) => ({ title, lines: [{ name, color: METRIC_COLORS[index % METRIC_COLORS.length] }] })),
+    [metricCards],
+  );
   const hasHeartbeats = (heartbeats.data?.length ?? 0) > 0;
   const hasChecks = checks.data?.configured === true;
   const { snapshot, refreshError } = useContainers(initialContainers);
@@ -220,6 +234,7 @@ export function Dashboard({
   };
 
   return (
+    <ActionsProvider snapshot={actions.data} refresh={actions.refresh}>
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-6 sm:px-8 sm:py-10">
       <header className="intro-rise flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
         <div>
@@ -343,6 +358,17 @@ export function Dashboard({
           windowSeconds={windowSeconds}
           formatValue={formatLoad}
         />
+        {metricCharts.map(({ title, lines }) => (
+          <StripChart
+            key={lines[0].name}
+            title={title}
+            summary={<BigValue value={latest(lines[0].name)} format={formatPlain} className="text-mist" />}
+            lines={lines}
+            data={data}
+            windowSeconds={windowSeconds}
+            formatValue={formatPlain}
+          />
+        ))}
       </section>
 
       {snapshot && (
@@ -356,6 +382,8 @@ export function Dashboard({
           onToggle={toggleContainer}
         />
       )}
+      <ActionLog />
     </div>
+    </ActionsProvider>
   );
 }

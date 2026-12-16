@@ -2,6 +2,7 @@ name: homelab-dashboard
 
 services:
   dashboard:
+    image: ${DASHBOARD_IMAGE:-ghcr.io/yoanwai/homelab-dashboard:main}
     build: .
     ports:
       - "127.0.0.1:7110:3000"
@@ -18,6 +19,9 @@ services:
       - ${DASHBOARD_CARDS_DIR:-/var/lib/homelab-dashboard/cards}:/host-cards:ro
       - ${DASHBOARD_DESCRIPTIONS_FILE:-/etc/homelab-dashboard/descriptions.conf}:/config/descriptions.conf:ro
       - ${DASHBOARD_CI_DIR:-/var/lib/homelab-dashboard/ci}:/host-ci:ro
+      - ${DASHBOARD_PLUGINS_DIR:-/var/lib/homelab-dashboard/plugins}:/plugins:ro
+      - ${DASHBOARD_PRIVATE_DIR:-/etc/homelab-dashboard/private}:/private:ro
+      - /var/lib/homelab-dashboard/actions-socket:/actions-proxy:ro
     environment:
       TZ: ${TZ:-UTC}
     restart: unless-stopped
@@ -54,6 +58,27 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /var/lib/homelab-dashboard/socket:/proxy
+
+  # Runs only with COMPOSE_PROFILES=actions. It can start, stop and restart the named containers, nothing else.
+  actions-proxy:
+    image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
+    profiles: [actions]
+    restart: unless-stopped
+    user: "10002:${DOCKER_GID:?set DOCKER_GID to the host docker group id (getent group docker)}"
+    read_only: true
+    network_mode: none
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 32m
+    command:
+      - -proxysocketendpoint=/proxy/docker.sock
+      - -proxysocketendpointfilemode=0660
+      - -allowPOST=^/containers/(${DASHBOARD_ACTION_CONTAINERS:-})/(start|stop|restart)$$
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/lib/homelab-dashboard/actions-socket:/proxy
 
 volumes:
   data:

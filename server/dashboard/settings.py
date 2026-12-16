@@ -1,5 +1,6 @@
 import re
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import urlparse
 
 import yaml
@@ -8,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from dashboard.alerts.rules import Severity, ThresholdRule
 
 HEARTBEAT_NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+EXEC_NAME = r"^[a-z0-9_-]{1,40}$"
+CONTAINER_NAME = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
 
 
 class HeartbeatSpec(BaseModel):
@@ -76,6 +79,30 @@ class AuthSettings(BaseModel):
         return self
 
 
+class ExecPluginSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(pattern=EXEC_NAME)
+    command: list[str] = Field(min_length=1)
+    every_seconds: int = Field(default=60, ge=5)
+    timeout_seconds: int = Field(default=10, gt=0, le=300)
+    metrics: list[Annotated[str, Field(pattern=EXEC_NAME)]] = Field(default=[], max_length=10)
+
+
+class ActionSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    docker_socket: Path | None = None
+    containers: list[Annotated[str, Field(pattern=CONTAINER_NAME)]] = []
+    github_token_file: Path | None = None
+
+    @model_validator(mode="after")
+    def require_socket_for_containers(self) -> "ActionSettings":
+        if self.containers and self.docker_socket is None:
+            raise ValueError("actions.containers requires actions.docker_socket")
+        return self
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -89,6 +116,8 @@ class Settings(BaseModel):
     flush_seconds: int = 10
     python_port: int = 8001
     plugins: list[str] = ["server"]
+    exec_plugins: list[ExecPluginSettings] = Field(default=[], max_length=20)
+    actions: ActionSettings | None = None
     auth: AuthSettings | None = None
     alerts: AlertSettings | None = None
     heartbeats: list[HeartbeatSpec] = []
@@ -114,6 +143,19 @@ class Settings(BaseModel):
     def require_containers_plugin_for_container_rules(self) -> "Settings":
         if self.alerts and self.alerts.containers_expected_running and "containers" not in self.plugins:
             raise ValueError("alerts.containers_expected_running requires the containers plugin")
+        return self
+
+    @model_validator(mode="after")
+    def require_login_for_actions(self) -> "Settings":
+        if self.actions is not None and self.auth is None:
+            raise ValueError("actions require auth, so every action has a signed-in user")
+        return self
+
+    @model_validator(mode="after")
+    def reject_duplicate_exec_plugins(self) -> "Settings":
+        names = [plugin.name for plugin in self.exec_plugins]
+        if len(names) != len(set(names)):
+            raise ValueError("exec_plugins names must be unique")
         return self
 
 

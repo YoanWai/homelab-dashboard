@@ -1,5 +1,6 @@
 from dashboard.plugins.base import CardSpec, Plugin
 from dashboard.plugins.containers import ContainersPlugin
+from dashboard.plugins.exec_plugin import ExecPlugin
 from dashboard.plugins.server import ServerPlugin
 from dashboard.settings import Settings
 from dashboard.storage import Store
@@ -28,7 +29,8 @@ def build_plugins(settings: Settings, store: Store | None = None) -> list[Plugin
         if name not in builders:
             raise ValueError(f"unknown plugin: {name}")
         plugins.append(builders[name]())
+    plugins.extend(ExecPlugin(spec) for spec in settings.exec_plugins)
     return plugins
 
 
-__all__ = ["CardSpec", "ContainersPlugin", "Plugin", "ServerPlugin", "build_plugins"]
+__all__ = ["CardSpec", "ContainersPlugin", "ExecPlugin", "Plugin", "ServerPlugin", "build_plugins"]

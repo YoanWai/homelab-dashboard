@@ -22,6 +22,7 @@ SESSION_COOKIE = "homelab_dashboard_session"
 SESSION_SECONDS = 30 * 86400
 ACCESS_HEADER = "cf-access-jwt-assertion"
 HOST_HEADER = "x-forwarded-host"
+PROXY_HEADERS = frozenset({"cf-ray", "cf-connecting-ip", "cdn-loop", "forwarded", "via", "x-real-ip"})
 OPEN_PATHS = frozenset({"/api/health", "/api/login", "/api/session"})
 OPEN_PREFIX = "/ping/"
 SAFE_METHODS = frozenset({"GET", "HEAD"})
@@ -29,6 +30,7 @@ JWKS_LIFESPAN_SECONDS = 6 * 3600
 JWKS_TIMEOUT_SECONDS = 5
 FREE_LOGIN_FAILURES = 5
 MAX_LOGIN_WAIT_SECONDS = 60
+FORGET_FAILURES_SECONDS = 900
 MAX_PASSWORD_CHARS = 1024
 SCRYPT = {"n": 2**15, "r": 8, "p": 1, "maxmem": 64 * 1024 * 1024}
 
@@ -99,6 +101,7 @@ class AccessVerifier:
 
 
 class PasswordLogin:
+    # shortcut: one wait for all callers, capped at 60 s, because no client address can be trusted without a known proxy.
     def __init__(self, hash_file: Path, store: Store):
         self._salt, self._digest = read_password_hash(hash_file)
         self._generation = hashlib.sha256(self._salt + self._digest).hexdigest()
@@ -111,9 +114,12 @@ class PasswordLogin:
         with self._lock:
             if now < self._blocked_until:
                 raise TooManyAttempts(self._blocked_until - now)
+            if now - self._blocked_until > FORGET_FAILURES_SECONDS:
+                self._failures = 0
             digest = hashlib.scrypt(password.encode(), salt=self._salt, **SCRYPT)
             if not hmac.compare_digest(digest, self._digest):
                 self._failures += 1
+                self._blocked_until = now
                 if self._failures >= FREE_LOGIN_FAILURES:
                     exponent = min(self._failures - FREE_LOGIN_FAILURES, 10)
                     self._blocked_until = now + min(2**exponent, MAX_LOGIN_WAIT_SECONDS)
@@ -148,7 +154,8 @@ class Authenticator:
             return viewer
         if self.password and (token := session_token(headers)) and (viewer := self.password.viewer(token, now)):
             return viewer
-        return GUEST if headers.get(HOST_HEADER) in self._guest_hosts else None
+        is_proxied = not PROXY_HEADERS.isdisjoint(headers)
+        return GUEST if headers.get(HOST_HEADER) in self._guest_hosts and not is_proxied else None
 
 
 def session_token(headers: dict[str, str]) -> str | None:

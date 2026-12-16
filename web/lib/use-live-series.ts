@@ -149,7 +149,7 @@ export function useContainers(initial: ContainersSnapshot | null) {
   return { snapshot, refreshError };
 }
 
-export type Polled<T> = { data: T | null; error: string | null; missing: boolean };
+export type Polled<T> = { data: T | null; error: string | null; missing: boolean; refresh: () => void };
 
 function onWhileVisible(task: () => void, intervalMs: number) {
   let timer = 0;
@@ -174,7 +174,9 @@ function onWhileVisible(task: () => void, intervalMs: number) {
 }
 
 export function usePolled<T>(path: string, intervalMs: number, failureMessage: string): Polled<T> {
-  const [state, setState] = useState<Polled<T>>({ data: null, error: null, missing: false });
+  const [state, setState] = useState<Omit<Polled<T>, "refresh">>({ data: null, error: null, missing: false });
+  const refreshRef = useRef(() => {});
+  const refreshNow = useCallback(() => refreshRef.current(), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -199,6 +201,7 @@ export function usePolled<T>(path: string, intervalMs: number, failureMessage: s
         inFlight = false;
       }
     };
+    refreshRef.current = () => void refresh();
     const stop = onWhileVisible(() => void refresh(), intervalMs);
     return () => {
       controller.abort();
@@ -206,7 +209,7 @@ export function usePolled<T>(path: string, intervalMs: number, failureMessage: s
     };
   }, [path, intervalMs, failureMessage]);
 
-  return state;
+  return { ...state, refresh: refreshNow };
 }
 
 const nowListeners = new Set<() => void>();

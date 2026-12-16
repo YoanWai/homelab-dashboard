@@ -1,8 +1,10 @@
 "use client";
 
 import { useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ActionButton, useActions } from "@/components/actions";
 import { ContainerTimeline } from "@/components/container-timeline";
 import { StripChart, type StripLine } from "@/components/strip-chart";
+import { containerActions } from "@/lib/actions";
 import {
   containerSeries,
   groupContainers,
@@ -230,6 +232,18 @@ function ContainerCharts({
   );
 }
 
+function ContainerActions({ row }: { row: ContainerRow }) {
+  const { containers } = useActions();
+  if (!containers.includes(row.name)) return null;
+  return (
+    <div className="flex flex-wrap gap-2 pb-3 pl-[2.125rem] pr-2">
+      {containerActions(row.name, isRunning(row)).map((request) => (
+        <ActionButton key={request.path} request={request} />
+      ))}
+    </div>
+  );
+}
+
 export const containerRowId = (name: string) => `container-${name}`;
 
 function ContainerItem({
@@ -301,6 +315,7 @@ function ContainerItem({
       <PortChips row={row} />
       {expanded && (
         <div id={panelId}>
+          <ContainerActions row={row} />
           <ContainerCharts name={row.name} networkLabel={networkLabel} data={data} windowSeconds={windowSeconds} />
         </div>
       )}

@@ -8,8 +8,9 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from dashboard.app import create_app
-from dashboard.auth import SESSION_COOKIE, hash_password
+from dashboard.auth import SESSION_COOKIE, PasswordLogin, TooManyAttempts, hash_password
 from dashboard.settings import AuthSettings, HeartbeatSpec, Settings
+from dashboard.storage import Store
 
 TEAM = "example.cloudflareaccess.com"
 AUDIENCE = "audience-tag"
@@ -136,3 +137,21 @@ def test_auth_settings_need_a_login():
         AuthSettings()
     with pytest.raises(ValidationError):
         AuthSettings(cloudflare_access={"team_domain": "evil.com/x", "audience": "a", "emails": ["a"]})
+
+
+@pytest.mark.parametrize("header", ["cf-ray", "cf-connecting-ip", "x-real-ip"])
+def test_guest_host_is_not_trusted_through_a_proxy(client, header):
+    assert client.get("/api/cards", headers={**LOCAL, header: "x"}).status_code == 401
+
+
+def test_failures_are_forgotten_after_a_quiet_time(tmp_path):
+    hash_file = tmp_path / "hash"
+    hash_file.write_text(hash_password(PASSWORD))
+    login = PasswordLogin(hash_file, Store(tmp_path / "d.db"))
+    for _ in range(5):
+        login.login("no", 1000.0)
+    with pytest.raises(TooManyAttempts):
+        login.login(PASSWORD, 1000.5)
+    for _ in range(4):
+        assert login.login("no", 2000.0) is None
+    assert login.login(PASSWORD, 2000.0)

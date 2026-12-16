@@ -1,6 +1,8 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
+import { ActionButton, useActions } from "@/components/actions";
+import { cancelAction, rerunAction, type ActionRequest } from "@/lib/actions";
 import { formatAge } from "@/lib/alerts";
 import {
   busyHeadline,
@@ -44,6 +46,11 @@ function JobLink({ url, className, children }: { url: string; className?: string
       <span className="sr-only"> (opens on GitHub)</span>
     </a>
   );
+}
+
+function CiAction({ request }: { request: ActionRequest | null }) {
+  const { ci } = useActions();
+  return ci && request ? <ActionButton request={request} /> : null;
 }
 
 function JobName({ workflow, job }: { workflow: string; job: string }) {
@@ -158,6 +165,9 @@ function Bay({ runner, snapshot, now, order }: { runner: CiRunner; snapshot: CiS
           </div>
           <StepTrack job={job} />
           <RaceClock job={job} snapshot={snapshot} now={now} />
+          <div className="empty:hidden">
+            <CiAction request={cancelAction(job)} />
+          </div>
         </div>
       ) : (
         <div className="flex flex-col gap-2">
@@ -198,6 +208,7 @@ function TimingTower({ recent, now }: { recent: CiResult[]; now: number | null }
                 <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dim">
                   <span className="min-w-0 max-w-full truncate">{result.repo}</span>
                   <RefChip branch={result.branch} pr={result.pr} />
+                  <CiAction request={rerunAction(result)} />
                 </span>
               </span>
               <span className="flex flex-col items-end gap-1 text-xs tabular-nums">

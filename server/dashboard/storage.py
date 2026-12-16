@@ -17,6 +17,7 @@ CONTAINER_EVENT_MAX_ROWS = 2000
 CONTAINER_EVENT_PRUNE_INTERVAL_SECONDS = 3600
 CI_PRUNE_INTERVAL_SECONDS = 3600
 CI_MAX_ROWS = 20000
+ACTION_MAX_ROWS = 1000
 CI_COLUMNS = (
     "job_id", "runner_key", "run_id", "attempt", "job", "finished_at", "runner_id", "runner", "scope", "conclusion",
     "duration_seconds", "repo", "workflow", "branch", "pr", "sha", "title", "url",
@@ -75,6 +76,11 @@ class Store:
             "PRIMARY KEY(job_id, runner_key, run_id, attempt, job, finished_at))"
         )
         self._db.execute("CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY, expires_at REAL NOT NULL)")
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS actions("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, user TEXT NOT NULL, "
+            "action TEXT NOT NULL, target TEXT NOT NULL, result TEXT NOT NULL)"
+        )
         self._db.execute("CREATE INDEX IF NOT EXISTS ci_results_finished_at ON ci_results(finished_at)")
         self._db.execute("CREATE INDEX IF NOT EXISTS container_events_ts ON container_events(ts)")
         self._db.execute("CREATE INDEX IF NOT EXISTS pings_name_ts ON pings(name, ts)")
@@ -204,6 +210,29 @@ class Store:
         with self._lock:
             rows = self._db.execute(query + (" LIMIT ?" if limit else ""), (since, limit) if limit else (since,)).fetchall()
         return [{column: value for column, value in zip(CI_COLUMNS, row) if column != "runner_key"} for row in rows]
+
+    def action_add(self, ts: float, user: str, action: str, target: str) -> int:
+        with self._lock, self._db:
+            cursor = self._db.execute(
+                "INSERT INTO actions(ts, user, action, target, result) VALUES (?, ?, ?, ?, 'started')", (ts, user, action, target)
+            )
+            self._db.execute("DELETE FROM actions WHERE id <= ?", (cursor.lastrowid - ACTION_MAX_ROWS,))
+            return cursor.lastrowid
+
+    def action_finish(self, entry: int, result: str) -> None:
+        with self._lock, self._db:
+            self._db.execute("UPDATE actions SET result = ? WHERE id = ?", (result, entry))
+
+    def actions_recent(self, limit: int) -> list[dict]:
+        columns = ("id", "ts", "user", "action", "target", "result")
+        with self._lock:
+            rows = self._db.execute(f"SELECT {', '.join(columns)} FROM actions ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(zip(columns, row)) for row in rows]
+
+    def ci_run_known(self, repo: str, run_id: int) -> bool:
+        with self._lock:
+            row = self._db.execute("SELECT 1 FROM ci_results WHERE repo = ? AND run_id = ? LIMIT 1", (repo, run_id)).fetchone()
+        return row is not None
 
     def session_add(self, key: str, expires_at: float, now: float) -> None:
         with self._lock, self._db:

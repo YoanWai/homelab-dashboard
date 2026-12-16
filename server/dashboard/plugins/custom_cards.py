@@ -21,60 +21,15 @@ DESCRIPTION_CHARS = 160
 logger = logging.getLogger(__name__)
 
 
-class CustomCardsPlugin:
-    def __init__(self, directory: Path):
-        self.directory = directory
-        self._last_read = float("-inf")
-        self._cards: dict[str, dict] = {}
-        self._errors: dict[str, str] = {}
-        self._logged_errors: dict[str, str] = {}
+class CardParser:
+    def __init__(self) -> None:
         self._warned_items: dict[str, set[int]] = {}
-        self._lock = threading.Lock()
 
-    def status(self, now: float) -> dict:
-        with self._lock:
-            self._refresh(now)
-            cards = [
-                {**card, "stale": now - card["generated_at"] > card["max_age_seconds"]}
-                for _, card in sorted(self._cards.items())
-            ]
-            errors = [{"file": name, "error": error} for name, error in sorted(self._errors.items())]
-        return {"configured": True, "cards": cards, "errors": errors}
+    def forget(self, name: str) -> None:
+        self._warned_items.pop(name, None)
 
-    def _refresh(self, now: float) -> None:
-        if now - self._last_read < READ_INTERVAL_SECONDS:
-            return
-        self._last_read = now
-        try:
-            names = sorted(
-                entry.name for entry in os.scandir(self.directory) if entry.name.endswith(".json") and not entry.name.startswith(".")
-            )
-        except OSError as error:
-            self._set_errors({".": type(error).__name__})
-            return
-        errors = {name: "TooManyFiles" for name in names[MAX_FILES:]}
-        names = names[:MAX_FILES]
-        for gone in set(self._cards) - set(names):
-            del self._cards[gone]
-            self._warned_items.pop(gone, None)
-        for name in names:
-            try:
-                self._cards[name] = self._parse_card(name, now)
-            except FileContentError as error:
-                errors[name] = str(error)
-            except (OSError, ValueError, OverflowError, RecursionError) as error:
-                errors[name] = type(error).__name__
-        self._set_errors(errors)
-
-    def _set_errors(self, errors: dict[str, str]) -> None:
-        self._errors = errors
-        for name, error in errors.items():
-            if self._logged_errors.get(name) != error:
-                logger.warning("custom card %s unreadable: %s", name, error)
-        self._logged_errors = errors.copy()
-
-    def _parse_card(self, name: str, now: float) -> dict:
-        document = json.loads(read_regular_file(self.directory / name, MAX_FILE_BYTES))
+    def parse(self, name: str, raw: bytes, now: float) -> dict:
+        document = json.loads(raw)
         if not isinstance(document, dict):
             raise FileContentError("InvalidDocument")
         version = document.get("version")
@@ -133,3 +88,56 @@ class CustomCardsPlugin:
             "detail": clean_text(detail, DETAIL_CHARS),
             "description": clean_text(description, DESCRIPTION_CHARS),
         }
+
+
+class CustomCardsPlugin:
+    def __init__(self, directory: Path):
+        self.directory = directory
+        self._last_read = float("-inf")
+        self._cards: dict[str, dict] = {}
+        self._errors: dict[str, str] = {}
+        self._logged_errors: dict[str, str] = {}
+        self._parser = CardParser()
+        self._lock = threading.Lock()
+
+    def status(self, now: float) -> dict:
+        with self._lock:
+            self._refresh(now)
+            cards = [
+                {**card, "stale": now - card["generated_at"] > card["max_age_seconds"]}
+                for _, card in sorted(self._cards.items())
+            ]
+            errors = [{"file": name, "error": error} for name, error in sorted(self._errors.items())]
+        return {"configured": True, "cards": cards, "errors": errors}
+
+    def _refresh(self, now: float) -> None:
+        if now - self._last_read < READ_INTERVAL_SECONDS:
+            return
+        self._last_read = now
+        try:
+            names = sorted(
+                entry.name for entry in os.scandir(self.directory) if entry.name.endswith(".json") and not entry.name.startswith(".")
+            )
+        except OSError as error:
+            self._set_errors({".": type(error).__name__})
+            return
+        errors = {name: "TooManyFiles" for name in names[MAX_FILES:]}
+        names = names[:MAX_FILES]
+        for gone in set(self._cards) - set(names):
+            del self._cards[gone]
+            self._parser.forget(gone)
+        for name in names:
+            try:
+                self._cards[name] = self._parser.parse(name, read_regular_file(self.directory / name, MAX_FILE_BYTES), now)
+            except FileContentError as error:
+                errors[name] = str(error)
+            except (OSError, ValueError, OverflowError, RecursionError) as error:
+                errors[name] = type(error).__name__
+        self._set_errors(errors)
+
+    def _set_errors(self, errors: dict[str, str]) -> None:
+        self._errors = errors
+        for name, error in errors.items():
+            if self._logged_errors.get(name) != error:
+                logger.warning("custom card %s unreadable: %s", name, error)
+        self._logged_errors = errors.copy()

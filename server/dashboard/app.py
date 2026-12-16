@@ -3,7 +3,7 @@ import dataclasses
 import json
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
 from typing import Annotated
@@ -11,6 +11,7 @@ from typing import Annotated
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
+from dashboard.actions import ActionFailed, Actions, CiVerb, ContainerVerb
 from dashboard.alerts.engine import AlertEngine, build_engine
 from dashboard.auth import (
     MAX_PASSWORD_CHARS,
@@ -30,6 +31,7 @@ from dashboard.plugins.checks_file import ChecksFilePlugin
 from dashboard.plugins.ci_insights import compute_insights, window_start
 from dashboard.plugins.ci_snapshot import CiSnapshotPlugin
 from dashboard.plugins.custom_cards import CustomCardsPlugin
+from dashboard.plugins.exec_plugin import ExecPlugin
 from dashboard.scheduler import run_scheduler
 from dashboard.watch_ping import WatchPinger
 from dashboard.settings import Settings
@@ -38,6 +40,7 @@ from dashboard.storage import Store
 KEEPALIVE_SECONDS = 15
 MAX_BATCH_NAMES = 200
 RECENT_ALERTS = 50
+RECENT_ACTIONS = 30
 EVENTS_DEFAULT_WINDOW_SECONDS = 86400
 EVENTS_MAX = 500
 CI_RECENT = 50
@@ -87,6 +90,10 @@ def create_app(
     )
 
     custom_cards = None if settings.cards_dir is None else CustomCardsPlugin(settings.cards_dir)
+
+    exec_plugins = [plugin for plugin in plugins if isinstance(plugin, ExecPlugin)]
+
+    actions = None if settings.actions is None else Actions(settings.actions, store)
 
     ci = None if settings.ci_snapshot_file is None else CiSnapshotPlugin(settings.ci_snapshot_file)
 
@@ -246,9 +253,16 @@ def create_app(
 
     @app.get("/api/custom-cards")
     def custom_cards_status() -> dict:
-        if custom_cards is None:
-            return {"configured": False, "cards": [], "errors": []}
-        return custom_cards.status(time.time())
+        now = time.time()
+        status = {"cards": [], "errors": []} if custom_cards is None else custom_cards.status(now)
+        cards, errors = list(status["cards"]), list(status["errors"])
+        for plugin in exec_plugins:
+            card, error = plugin.status(now)
+            if card is not None:
+                cards.append(card)
+            if error is not None:
+                errors.append({"file": plugin.name, "error": error})
+        return {"configured": custom_cards is not None or bool(exec_plugins), "cards": cards, "errors": errors}
 
     @app.get("/api/ci")
     def ci_status() -> dict:
@@ -261,6 +275,45 @@ def create_app(
         now = time.time()
         results = [] if ci is None else store.ci_results_since(window_start(now, days))
         return compute_insights(results, now, days)
+
+    @app.get("/api/actions")
+    def action_status(request: Request) -> dict:
+        allowed = actions is not None and request.state.viewer.signed_in
+        return {
+            "containers": actions.containers if allowed else [],
+            "ci": allowed and actions.ci_enabled,
+            "recent": store.actions_recent(RECENT_ACTIONS) if allowed else [],
+        }
+
+    def perform(run: Callable[[], None]) -> dict[str, bool]:
+        try:
+            run()
+        except ActionFailed as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
+        return {"ok": True}
+
+    @app.post("/api/containers/{name}/{verb}")
+    def container_action(name: str, verb: ContainerVerb, viewer: Annotated[Viewer, Depends(signed_in)]) -> dict[str, bool]:
+        if actions is None or name not in actions.containers:
+            raise HTTPException(status_code=403, detail="this container is not on the actions list")
+        return perform(lambda: actions.container(viewer.name, name, verb))
+
+    @app.post("/api/ci/runs/{run_id}/{verb}")
+    def ci_action(
+        run_id: int,
+        verb: CiVerb,
+        repo: Annotated[str, Body(embed=True, pattern=r"^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$")],
+        viewer: Annotated[Viewer, Depends(signed_in)],
+    ) -> dict[str, bool]:
+        if actions is None or not actions.ci_enabled:
+            raise HTTPException(status_code=403, detail="CI actions are off")
+        if not store.ci_run_known(repo, run_id) and not running_now(repo, run_id):
+            raise HTTPException(status_code=404, detail="this run is not on the dashboard")
+        return perform(lambda: actions.ci_run(viewer.name, repo, run_id, verb))
+
+    def running_now(repo: str, run_id: int) -> bool:
+        jobs = [runner["job"] for runner in ci.status(time.time())["runners"]] if ci else []
+        return any(job and job["repo"] == repo and job["run_id"] == run_id for job in jobs)
 
     @app.get("/api/heartbeats")
     def heartbeat_list() -> list[dict]:

@@ -22,3 +22,7 @@ export const formatCpuShare = (value: number) => (value < 10 ? `${value.toFixed(
 export const formatCelsius = (value: number) => `${Math.round(value)} °C`;
 
 export const formatLoad = (value: number) => value.toFixed(2);
+
+const plainNumber = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+
+export const formatPlain = (value: number) => plainNumber.format(value);

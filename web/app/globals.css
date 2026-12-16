@@ -444,6 +444,49 @@ body {
   color: var(--rose);
 }
 
+.action-button {
+  --tint: var(--signal);
+  padding: 0.35rem 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--tint) 45%, var(--line));
+  border-radius: 9999px;
+  font-size: 0.8125rem;
+  color: var(--mist);
+  transition: border-color 200ms, background-color 200ms;
+}
+
+.action-button[data-danger] {
+  --tint: var(--rose);
+}
+
+.action-button:hover:not(:disabled),
+.action-button[data-confirm] {
+  border-color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 16%, transparent);
+}
+
+.action-button:disabled {
+  opacity: 0.6;
+}
+
+.action-dialog {
+  margin: auto;
+  width: min(26rem, calc(100vw - 2rem));
+  padding: 1.75rem;
+  border: 1px solid var(--line);
+  border-radius: 1.5rem;
+  background: var(--deep);
+  color: var(--mist);
+}
+
+.action-dialog[open] {
+  animation: rise 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.action-dialog::backdrop {
+  background: color-mix(in srgb, var(--night) 70%, transparent);
+  backdrop-filter: blur(3px);
+}
+
 .custom-card {
   --tint: currentColor;
   position: relative;

@@ -50,6 +50,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         viewer={session.viewer}
         offerSignIn={guest && session.password_login}
         canCopyPingUrls={!guest || !session.login_required}
+        metricCards={cards.filter((card) => card.plugin.startsWith("exec.") && card.series.length > 0)}
         seriesNames={seriesNames}
         initial={initial}
         initialWindowSeconds={INITIAL_WINDOW_SECONDS}
