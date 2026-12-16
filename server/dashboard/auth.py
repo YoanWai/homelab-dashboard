@@ -8,7 +8,6 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass
-from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -28,6 +27,7 @@ OPEN_PREFIX = "/ping/"
 SAFE_METHODS = frozenset({"GET", "HEAD"})
 JWKS_LIFESPAN_SECONDS = 6 * 3600
 JWKS_TIMEOUT_SECONDS = 5
+CLOCK_LEEWAY_SECONDS = 30
 FREE_LOGIN_FAILURES = 5
 MAX_LOGIN_WAIT_SECONDS = 60
 FORGET_FAILURES_SECONDS = 900
@@ -88,6 +88,7 @@ class AccessVerifier:
                 algorithms=["RS256"],
                 audience=self._audience,
                 issuer=self._issuer,
+                leeway=CLOCK_LEEWAY_SECONDS,
                 options={"require": ["exp", "iat", "aud", "iss", "email"]},
             )
         except jwt.PyJWTError as error:
@@ -159,11 +160,9 @@ class Authenticator:
 
 
 def session_token(headers: dict[str, str]) -> str | None:
-    try:
-        cookie = SimpleCookie(headers.get("cookie", "")).get(SESSION_COOKIE)
-    except CookieError:
-        return None
-    return cookie.value if cookie else None
+    # http.cookies drops every cookie when one of them is malformed, and other apps on this host share the header.
+    pairs = (pair.strip().partition("=") for pair in headers.get("cookie", "").split(";"))
+    return next((value for name, _, value in pairs if name == SESSION_COOKIE and value), None)
 
 
 def same_origin(headers: dict[str, str]) -> bool:

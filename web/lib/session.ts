@@ -3,10 +3,12 @@ export type Viewer = { name: string; method: "access" | "password" | "guest" };
 export type Session = { host: string | null; viewer: Viewer | null; password_login: boolean; login_required: boolean };
 
 const LOGIN_HEADERS = ["cookie", "cf-access-jwt-assertion"];
+// Python never treats a request with one of these as a guest. Keep in step with PROXY_HEADERS in server/dashboard/auth.py.
+const PROXY_HEADERS = ["cf-ray", "cf-connecting-ip", "cdn-loop", "forwarded", "via", "x-real-ip"];
 
 export function forwardedHeaders(incoming: Headers): Record<string, string> {
   const forwarded: Record<string, string> = { "x-forwarded-host": incoming.get("host") ?? "" };
-  for (const name of LOGIN_HEADERS) {
+  for (const name of [...LOGIN_HEADERS, ...PROXY_HEADERS]) {
     const value = incoming.get(name);
     if (value !== null) forwarded[name] = value;
   }

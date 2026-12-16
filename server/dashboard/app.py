@@ -38,6 +38,7 @@ from dashboard.settings import Settings
 from dashboard.storage import Store
 
 KEEPALIVE_SECONDS = 15
+STREAM_MAX_SECONDS = 3600
 MAX_BATCH_NAMES = 200
 RECENT_ALERTS = 50
 RECENT_ACTIONS = 30
@@ -52,8 +53,10 @@ logger = logging.getLogger(__name__)
 
 async def event_stream(hub: Hub, keepalive_seconds: float = KEEPALIVE_SECONDS) -> AsyncIterator[str]:
     queue = hub.subscribe()
+    # The login is checked when a stream opens. Ending it hourly makes the browser reconnect and be checked again.
+    ends_at = time.monotonic() + STREAM_MAX_SECONDS
     try:
-        while True:
+        while time.monotonic() < ends_at:
             try:
                 points = await asyncio.wait_for(queue.get(), keepalive_seconds)
             except TimeoutError:

@@ -78,12 +78,16 @@ def test_access_token_signs_in(client, key):
 @pytest.mark.parametrize(
     "changes",
     [
-        {"aud": ["other"]}, {"iss": "https://evil.cloudflareaccess.com"}, {"exp": time.time() - 10}, {"exp": None},
+        {"aud": ["other"]}, {"iss": "https://evil.cloudflareaccess.com"}, {"exp": time.time() - 40}, {"exp": None},
         {"email": "other@example.com"}, {"email": None}, {"email": 5}, {"kid": "k2"},
     ],
 )
 def test_bad_access_claims_are_refused(client, key, changes):
     assert client.get("/api/cards", headers=access(key, **changes)).status_code == 401
+
+
+def test_small_clock_differences_are_accepted(client, key):
+    assert client.get("/api/cards", headers=access(key, iat=time.time() + 10)).status_code == 200
 
 
 def test_forged_access_tokens_are_refused(client, key):
@@ -110,6 +114,8 @@ def test_password_login_and_logout(client):
     headers = {**SAME_ORIGIN, "cookie": f"{SESSION_COOKIE}={token}"}
     client.cookies.clear()
     assert client.get("/api/cards", headers=headers).status_code == 200
+    crowded = {**headers, "cookie": f'a={{"x":1}}; b; {headers["cookie"]}; c=2'}
+    assert client.get("/api/cards", headers=crowded).status_code == 200
     assert client.post("/api/logout", headers=headers).status_code == 200
     client.cookies.clear()
     assert client.get("/api/cards", headers=headers).status_code == 401
@@ -155,3 +161,9 @@ def test_failures_are_forgotten_after_a_quiet_time(tmp_path):
     for _ in range(4):
         assert login.login("no", 2000.0) is None
     assert login.login(PASSWORD, 2000.0)
+
+
+def test_an_empty_auth_block_is_an_error(tmp_path):
+    with pytest.raises(ValidationError):
+        Settings(host="h", db_path=tmp_path / "d", auth=None)
+    assert Settings(host="h", db_path=tmp_path / "d").auth is None

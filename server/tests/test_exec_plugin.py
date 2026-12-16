@@ -37,13 +37,14 @@ def test_output_becomes_a_card_and_declared_metrics():
         ("print('nope')", "JSONDecodeError"),
         ("print('[]')", "InvalidDocument"),
         ("print('x' * 300000)", "OutputTooLarge"),
+        ("while True: print('x' * 1000)", "OutputTooLarge"),
         (printing(metrics={"size": "4"}), "InvalidMetrics"),
         (printing(metrics=[1]), "InvalidMetrics"),
         (printing(metrics={"size": float("inf")}), "InvalidMetrics"),
     ],
 )
 def test_failures_are_reported(code, error):
-    plugin = plugin_for(code.replace("Infinity", "Infinity"))
+    plugin = plugin_for(code)
     assert plugin.collect(NOW) == []
     assert plugin.status(NOW) == (None, error)
 

@@ -2,10 +2,11 @@ import json
 import logging
 import math
 import os
+import select
 import signal
 import subprocess
-import tempfile
 import threading
+import time
 
 from dashboard.plugins.base import CardSpec
 from dashboard.plugins.custom_cards import MAX_FILE_BYTES, CardParser
@@ -13,6 +14,7 @@ from dashboard.plugins.safe_file import FileContentError
 from dashboard.points import Point
 from dashboard.settings import ExecPluginSettings
 
+READ_BYTES = 65536
 PASSED_ENVIRONMENT = ("PATH", "TZ", "LANG")
 
 logger = logging.getLogger(__name__)
@@ -45,7 +47,7 @@ class ExecPlugin:
             points = self._points(json.loads(raw).get("metrics", {}), now)
         except FileContentError as failure:
             error = str(failure)
-        except subprocess.TimeoutExpired:
+        except (TimeoutError, subprocess.TimeoutExpired):
             error = "Timeout"
         except (OSError, ValueError, OverflowError, RecursionError) as failure:
             error = type(failure).__name__
@@ -64,26 +66,22 @@ class ExecPlugin:
 
     def _run(self) -> bytes:
         environment = {name: os.environ[name] for name in PASSED_ENVIRONMENT if name in os.environ}
-        with tempfile.TemporaryFile() as output:
-            process = subprocess.Popen(
-                self._settings.command,
-                stdin=subprocess.DEVNULL,
-                stdout=output,
-                stderr=subprocess.DEVNULL,
-                env=environment,
-                start_new_session=True,
-            )
+        deadline = time.monotonic() + self._settings.timeout_seconds
+        with subprocess.Popen(
+            self._settings.command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=environment,
+            start_new_session=True,
+        ) as process:
             try:
-                exit_code = process.wait(self._settings.timeout_seconds)
+                raw = _read_until(process.stdout.fileno(), deadline)
+                exit_code = process.wait(max(0, deadline - time.monotonic()))
             finally:
                 _kill_group(process.pid)
-                process.wait()
-            if exit_code != 0:
-                raise FileContentError(f"ExitCode{exit_code}")
-            output.seek(0)
-            raw = output.read(MAX_FILE_BYTES + 1)
-        if len(raw) > MAX_FILE_BYTES:
-            raise FileContentError("OutputTooLarge")
+        if exit_code != 0:
+            raise FileContentError(f"ExitCode{exit_code}")
         return raw
 
     def _points(self, metrics, now: float) -> list[Point]:
@@ -98,6 +96,20 @@ class ExecPlugin:
                 raise FileContentError("InvalidMetrics")
             points.append(Point(f"{self.name}.{metric}", now, float(value)))
         return points
+
+
+def _read_until(descriptor: int, deadline: float) -> bytes:
+    raw = bytearray()
+    while True:
+        ready, _, _ = select.select([descriptor], [], [], max(0, deadline - time.monotonic()))
+        if not ready:
+            raise TimeoutError
+        chunk = os.read(descriptor, READ_BYTES)
+        if not chunk:
+            return bytes(raw)
+        raw += chunk
+        if len(raw) > MAX_FILE_BYTES:
+            raise FileContentError("OutputTooLarge")
 
 
 def _kill_group(group: int) -> None:

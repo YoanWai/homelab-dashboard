@@ -115,9 +115,9 @@ auth:
 Use one login or both:
 
 - **Password.** Run `docker compose exec dashboard python -m dashboard hash-password`, then put the printed line in `/etc/homelab-dashboard/private/password-hash` (group 10001, mode 0440) and restart. A login lasts 30 days. After 5 wrong passwords in a row each try has to wait, up to 60 seconds. That wait applies to everyone, because the dashboard has no client address it can trust. A new password signs everybody out.
-- **Cloudflare Access.** The dashboard checks the signature, issuer, audience, expiry and email of the token that Access adds to each request, so a request that skips Access is refused. Create the Access application before you add the public hostname.
+- **Cloudflare Access.** The dashboard checks the signature, issuer, audience, expiry and email of the token that Access adds to each request, so a request that skips Access is refused. Create the Access application before you add the public hostname. `COMPOSE_PROFILES=tunnel` also starts `cloudflared` with the token from `/etc/homelab-dashboard/tunnel-token` (owner root, mode 0400, move it with `DASHBOARD_TUNNEL_TOKEN_FILE`). Point the tunnel's public hostname at `http://dashboard:3000`.
 
-`guest_hosts` lists `Host` values that may read the dashboard without a login, for example the loopback address. Guests see no ping URLs and cannot use actions. Only list a host when the port is published on `127.0.0.1`, because a client can choose its own `Host` header. Requests that carry proxy headers such as `cf-ray` or `x-real-ip` are never guests.
+`guest_hosts` lists `Host` values that may read the dashboard without a login, for example the loopback address. Guests see no ping URLs and cannot use actions. Only list a host when the port is published on `127.0.0.1`, because a client can choose its own `Host` header. Requests that carry proxy headers such as `cf-ray` or `x-real-ip` are never guests. A reverse proxy that adds only `x-forwarded-for` is not detected, so set its own `Host` or leave `guest_hosts` empty.
 
 ### Actions
 
@@ -130,7 +130,7 @@ actions:
   github_token_file: /private/github-token
 ```
 
-**Containers.** Start, stop and restart work for the names in `containers` only. They go through a second socket proxy that enforces the same list, so add it to `.env` too, separated by `|`, with a dot written as `\\.`:
+**Containers.** Start, stop and restart work for the names in `containers` only. They go through a second socket proxy that enforces the same list, so add it to `.env` too, separated by `|`, with a dot written as `\.`:
 
 ```sh
 sudo install -d -o 10002 -g 10001 -m 2750 /var/lib/homelab-dashboard/actions-socket

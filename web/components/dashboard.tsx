@@ -149,6 +149,7 @@ export function Dashboard({
   const customCards = usePolled<CustomCardsSnapshot>("/api/custom-cards", STATUS_POLL_MILLISECONDS, "Could not refresh cards. Showing the last known cards.");
   const ci = usePolled<CiSnapshot>("/api/ci", CI_POLL_MILLISECONDS, "Could not refresh CI runners. Showing the last known state.");
   const actions = usePolled<ActionsSnapshot>("/api/actions", ACTIONS_POLL_MILLISECONDS, "Could not refresh actions.");
+  const refreshActions = actions.refresh;
   const metricCharts = useMemo(
     () =>
       metricCards
@@ -158,7 +159,7 @@ export function Dashboard({
   );
   const hasHeartbeats = (heartbeats.data?.length ?? 0) > 0;
   const hasChecks = checks.data?.configured === true;
-  const { snapshot, refreshError } = useContainers(initialContainers);
+  const { snapshot, refreshError, refresh: refreshContainers } = useContainers(initialContainers);
   const sources = useMemo(
     () => ({
       historyNames: [...seriesNames, ...[...expanded].flatMap((name) => Object.values(containerSeries(name)))],
@@ -181,6 +182,10 @@ export function Dashboard({
       pruneContainers(present);
     }
   }
+  const refreshAfterAction = useCallback(() => {
+    refreshActions();
+    refreshContainers();
+  }, [refreshActions, refreshContainers]);
   const latest = (name: string) => latestValue(data[name]);
   const uptime = latest(SERIES.uptime);
 
@@ -234,7 +239,7 @@ export function Dashboard({
   };
 
   return (
-    <ActionsProvider snapshot={actions.data} refresh={actions.refresh}>
+    <ActionsProvider snapshot={actions.data} refresh={refreshAfterAction}>
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-6 sm:px-8 sm:py-10">
       <header className="intro-rise flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
         <div>

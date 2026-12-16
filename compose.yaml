@@ -80,5 +80,21 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /var/lib/homelab-dashboard/actions-socket:/proxy
 
+  # Runs only with the tunnel profile. Set auth in dashboard.yaml and create the Cloudflare Access application first.
+  tunnel:
+    image: cloudflare/cloudflared:2026.11.0@sha256:b94b96edf2c9c4360f8879c8580cfaa99077f19c849ec595ca2f711b27d4f344
+    profiles: [tunnel]
+    restart: unless-stopped
+    user: "0:0"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
+    command: [tunnel, --no-autoupdate, run, --token-file, /run/secrets/tunnel-token]
+    volumes:
+      - ${DASHBOARD_TUNNEL_TOKEN_FILE:-/etc/homelab-dashboard/tunnel-token}:/run/secrets/tunnel-token:ro
+
 volumes:
   data:

@@ -76,12 +76,16 @@ def _docker_post(socket_path: Path, name: str, verb: ContainerVerb) -> None:
 
 
 def _github_post(token_file: Path, repo: str, run_id: int, verb: CiVerb) -> None:
+    try:
+        token = token_file.read_text().strip()
+    except OSError as error:
+        raise ActionFailed(f"the GitHub token file cannot be read ({type(error).__name__})") from error
     request = urllib.request.Request(
         f"{GITHUB_API}/repos/{quote(repo)}/actions/runs/{run_id}/{GITHUB_PATHS[verb]}",
         method="POST",
         data=b"",
         headers={
-            "Authorization": f"Bearer {token_file.read_text().strip()}",
+            "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
             "User-Agent": "homelab-dashboard",
         },

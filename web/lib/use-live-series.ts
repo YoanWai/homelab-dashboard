@@ -118,6 +118,8 @@ export function useContainers(initial: ContainersSnapshot | null) {
   const [snapshot, setSnapshot] = useState(initial);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const enabled = initial !== null;
+  const refreshRef = useRef(() => {});
+  const refreshNow = useCallback(() => refreshRef.current(), []);
 
   useEffect(() => {
     if (!enabled) return;
@@ -139,6 +141,7 @@ export function useContainers(initial: ContainersSnapshot | null) {
         inFlight = false;
       }
     };
+    refreshRef.current = () => void refresh();
     const stop = onWhileVisible(() => void refresh(), CONTAINERS_POLL_MILLISECONDS);
     return () => {
       controller.abort();
@@ -146,7 +149,7 @@ export function useContainers(initial: ContainersSnapshot | null) {
     };
   }, [enabled]);
 
-  return { snapshot, refreshError };
+  return { snapshot, refreshError, refresh: refreshNow };
 }
 
 export type Polled<T> = { data: T | null; error: string | null; missing: boolean; refresh: () => void };

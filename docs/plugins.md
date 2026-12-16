@@ -57,7 +57,7 @@ Rules:
 - `command` is a list and runs without a shell. The image has Python 3.13, bash and Node.js.
 - Only `PATH`, `TZ` and `LANG` are passed to the program.
 - Output is limited to 256 KB. Standard error is discarded.
-- A program that runs longer than `timeout_seconds` is killed with everything it started.
+- A program that runs longer than `timeout_seconds` is killed together with its child processes, except a child that moves itself to a new session.
 - A non-zero exit code, bad JSON or a bad metric shows as a skipped card with the reason. The last good card stays and turns stale.
 
 An exec plugin runs with the same rights as the dashboard: it can read the database, the mounted secrets and the Docker sockets that are mounted. Only run programs you trust.

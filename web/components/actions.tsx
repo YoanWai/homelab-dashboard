@@ -1,31 +1,36 @@
 "use client";
 
-import { createContext, useContext, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { actionFailed, type ActionRequest, type ActionsSnapshot } from "@/lib/actions";
 import { formatAge } from "@/lib/alerts";
 import { apiFetch } from "@/lib/session";
 import { useNowSeconds } from "@/lib/use-live-series";
 
-type ActionsState = { snapshot: ActionsSnapshot; refresh: () => void };
+type ActionsState = { snapshot: ActionsSnapshot; ask: (request: ActionRequest) => void };
 
-const NO_ACTIONS: ActionsState = { snapshot: { containers: [], ci: false, recent: [] }, refresh: () => {} };
-const ActionsContext = createContext<ActionsState>(NO_ACTIONS);
-
-export function ActionsProvider({ snapshot, refresh, children }: { snapshot: ActionsSnapshot | null; refresh: () => void; children: ReactNode }) {
-  return <ActionsContext value={snapshot ? { snapshot, refresh } : NO_ACTIONS}>{children}</ActionsContext>;
-}
+const NO_ACTIONS: ActionsSnapshot = { containers: [], ci: false, recent: [] };
+const ActionsContext = createContext<ActionsState>({ snapshot: NO_ACTIONS, ask: () => {} });
 
 export const useActions = () => useContext(ActionsContext).snapshot;
 
 type Progress = { state: "idle" | "running" | "done" } | { state: "failed"; message: string };
 
-export function ActionButton({ request }: { request: ActionRequest }) {
-  const { refresh } = useContext(ActionsContext);
+export function ActionsProvider({ snapshot, refresh, children }: { snapshot: ActionsSnapshot | null; refresh: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [request, setRequest] = useState<ActionRequest | null>(null);
   const [progress, setProgress] = useState<Progress>({ state: "idle" });
   const titleId = useId();
+  const running = progress.state === "running";
+
+  const ask = useCallback((next: ActionRequest) => {
+    setRequest(next);
+    setProgress({ state: "idle" });
+    dialog.current?.showModal();
+  }, []);
+  const context = useMemo(() => ({ snapshot: snapshot ?? NO_ACTIONS, ask }), [snapshot, ask]);
 
   const run = async () => {
+    if (!request) return;
     setProgress({ state: "running" });
     try {
       const response = await apiFetch(request.path, {
@@ -33,10 +38,7 @@ export function ActionButton({ request }: { request: ActionRequest }) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(request.body ?? {}),
       });
-      if (!response.ok) {
-        const { detail } = (await response.json()) as { detail: unknown };
-        throw new Error(typeof detail === "string" ? detail : `The server answered ${response.status}`);
-      }
+      if (!response.ok) throw new Error(await failureText(response));
       setProgress({ state: "done" });
       dialog.current?.close();
     } catch (error) {
@@ -45,23 +47,12 @@ export function ActionButton({ request }: { request: ActionRequest }) {
     }
     refresh();
   };
-  const running = progress.state === "running";
 
   return (
-    <>
-      <button
-        type="button"
-        className="action-button"
-        data-danger={request.danger || undefined}
-        onClick={() => {
-          setProgress({ state: "idle" });
-          dialog.current?.showModal();
-        }}
-      >
-        {request.label}
-      </button>
+    <ActionsContext value={context}>
+      {children}
       <span className="sr-only" role="status">
-        {progress.state === "done" ? `${request.label} done` : ""}
+        {progress.state === "done" && request ? `${request.label} done` : ""}
       </span>
       <dialog
         ref={dialog}
@@ -72,9 +63,9 @@ export function ActionButton({ request }: { request: ActionRequest }) {
         }}
       >
         <h3 id={titleId} className="text-lg font-medium text-mist [overflow-wrap:anywhere]">
-          {request.question}
+          {request?.question}
         </h3>
-        <p className="mt-2 text-sm text-dim">{request.warning}</p>
+        <p className="mt-2 text-sm text-dim">{request?.warning}</p>
         {progress.state === "failed" && (
           <p role="alert" className="mt-3 text-sm text-ember [overflow-wrap:anywhere]">
             {progress.message}
@@ -84,12 +75,26 @@ export function ActionButton({ request }: { request: ActionRequest }) {
           <button type="button" className="action-button" disabled={running} onClick={() => dialog.current?.close()}>
             Keep as is
           </button>
-          <button type="button" className="action-button" data-confirm data-danger={request.danger || undefined} disabled={running} onClick={run}>
-            {running ? "Working" : request.label}
+          <button type="button" className="action-button" data-confirm data-danger={request?.danger || undefined} disabled={running} onClick={run}>
+            {running ? "Working" : request?.label}
           </button>
         </div>
       </dialog>
-    </>
+    </ActionsContext>
+  );
+}
+
+async function failureText(response: Response): Promise<string> {
+  const body: { detail?: unknown } | null = await response.json().catch(() => null);
+  return typeof body?.detail === "string" ? body.detail : `The server answered ${response.status}`;
+}
+
+export function ActionButton({ request }: { request: ActionRequest }) {
+  const { ask } = useContext(ActionsContext);
+  return (
+    <button type="button" className="action-button" data-danger={request.danger || undefined} onClick={() => ask(request)}>
+      {request.label}
+    </button>
   );
 }
 

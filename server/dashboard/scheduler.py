@@ -2,6 +2,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 
 from dashboard.alerts.engine import AlertEngine, container_signals
 from dashboard.heartbeats import HeartbeatRegistry
@@ -53,9 +54,12 @@ async def run_scheduler(
 ) -> None:
     ci_keep_seconds = ci_history_days * 86400
 
+    # Own threads, so a hanging plugin cannot hold up logins and page requests.
+    collectors = ThreadPoolExecutor(max(1, len(plugins)), thread_name_prefix="collect")
+
     def collector(plugin: Plugin) -> Callable[[], Awaitable[None]]:
         async def collect_once() -> None:
-            points = await asyncio.to_thread(plugin.collect, time.time())
+            points = await asyncio.get_running_loop().run_in_executor(collectors, plugin.collect, time.time())
             await asyncio.to_thread(store.add, points)
             if hub.subscriber_count > 0:
                 hub.publish(points)
@@ -105,4 +109,5 @@ async def run_scheduler(
     if ci is not None:
         loops.append(_every(CI_READ_SECONDS, stop, lambda: _guarded("ci snapshot", record_ci)))
     await asyncio.gather(*loops)
+    collectors.shutdown(wait=False)
     await asyncio.to_thread(store.flush)

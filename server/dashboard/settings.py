@@ -145,6 +145,13 @@ class Settings(BaseModel):
             raise ValueError("alerts.containers_expected_running requires the containers plugin")
         return self
 
+    @field_validator("auth", mode="before")
+    @classmethod
+    def reject_empty_auth(cls, auth):
+        if auth is None:
+            raise ValueError("auth is empty, fill it in or remove the key")
+        return auth
+
     @model_validator(mode="after")
     def require_login_for_actions(self) -> "Settings":
         if self.actions is not None and self.auth is None:
