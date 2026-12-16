@@ -24,6 +24,10 @@ GITHUB_PATHS: dict[str, str] = {"rerun": "rerun", "rerun-failed": "rerun-failed-
 logger = logging.getLogger(__name__)
 
 
+def repo_owner(repo: str) -> str:
+    return repo.split("/")[0].lower()
+
+
 class ActionFailed(Exception):
     pass
 
@@ -32,18 +36,19 @@ class Actions:
     def __init__(self, settings: ActionSettings, store: Store):
         self.containers = settings.containers
         self._socket = settings.docker_socket
-        self._token_file = settings.github_token_file
+        self._token_files = {owner.lower(): path for owner, path in settings.github_token_files.items()}
         self._store = store
 
     @property
-    def ci_enabled(self) -> bool:
-        return self._token_file is not None
+    def ci_owners(self) -> list[str]:
+        return list(self._token_files)
 
     def container(self, user: str, name: str, verb: ContainerVerb) -> None:
         self._audited(user, verb, name, lambda: _docker_post(self._socket, name, verb))
 
     def ci_run(self, user: str, repo: str, run_id: int, verb: CiVerb) -> None:
-        self._audited(user, f"ci {verb}", f"{repo} run {run_id}", lambda: _github_post(self._token_file, repo, run_id, verb))
+        token_file = self._token_files[repo_owner(repo)]
+        self._audited(user, f"ci {verb}", f"{repo} run {run_id}", lambda: _github_post(token_file, repo, run_id, verb))
 
     def _audited(self, user: str, action: str, target: str, run: Callable[[], None]) -> None:
         entry = self._store.action_add(time.time(), user, action, target)

@@ -127,7 +127,8 @@ Off by default. Actions need `auth` and a signed-in user. Each one asks for a co
 actions:
   docker_socket: /actions-proxy/docker.sock
   containers: [my-app, my-db]
-  github_token_file: /private/github-token
+  github_token_files:
+    my-org: /private/github-token-my-org
 ```
 
 **Containers.** Start, stop and restart work for the names in `containers` only. They go through a second socket proxy that enforces the same list, so add it to `.env` too, separated by `|`, with a dot written as `\.`:
@@ -140,7 +141,7 @@ echo "DASHBOARD_ACTION_CONTAINERS=my-app|my-db" >> .env
 
 Leave the dashboard, its proxies and your tunnel off the list, otherwise one click can lock you out.
 
-**CI.** With `github_token_file`, failed and cancelled runs get a "Re-run" button and running jobs a "Cancel run" button. Create a fine-grained token with only `Actions: read and write` on the repositories you want. Only runs that the dashboard has seen are accepted.
+**CI.** With `github_token_files`, failed and cancelled runs get a "Re-run" button and running jobs a "Cancel run" button. A fine-grained token belongs to one user or organization, so the setting maps each owner to its token file. Give each token only `Actions: read and write` on the repositories you want. Only runs that the dashboard has seen are accepted.
 
 ### Alerts
 

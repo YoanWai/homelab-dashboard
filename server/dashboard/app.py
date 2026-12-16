@@ -11,7 +11,7 @@ from typing import Annotated
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
-from dashboard.actions import ActionFailed, Actions, CiVerb, ContainerVerb
+from dashboard.actions import ActionFailed, Actions, CiVerb, ContainerVerb, repo_owner
 from dashboard.alerts.engine import AlertEngine, build_engine
 from dashboard.auth import (
     MAX_PASSWORD_CHARS,
@@ -284,7 +284,7 @@ def create_app(
         allowed = actions is not None and request.state.viewer.signed_in
         return {
             "containers": actions.containers if allowed else [],
-            "ci": allowed and actions.ci_enabled,
+            "ci_owners": actions.ci_owners if allowed else [],
             "recent": store.actions_recent(RECENT_ACTIONS) if allowed else [],
         }
 
@@ -312,8 +312,8 @@ def create_app(
         repo: Annotated[str, Body(embed=True, pattern=r"^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$")],
         viewer: Annotated[Viewer, Depends(signed_in)],
     ) -> dict[str, bool]:
-        if actions is None or not actions.ci_enabled:
-            raise HTTPException(status_code=403, detail="CI actions are off")
+        if actions is None or repo_owner(repo) not in actions.ci_owners:
+            raise HTTPException(status_code=403, detail="CI actions are off for this owner")
         if not store.ci_run_known(repo, run_id) and not running_now(repo, run_id):
             raise HTTPException(status_code=404, detail="this run is not on the dashboard")
         return perform(lambda: actions.ci_run(viewer.name, repo, run_id, verb))

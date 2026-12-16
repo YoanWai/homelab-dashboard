@@ -4,7 +4,7 @@ export type ContainerVerb = "start" | "stop" | "restart";
 
 export type ActionEntry = { id: number; ts: number; user: string; action: string; target: string; result: string };
 
-export type ActionsSnapshot = { containers: string[]; ci: boolean; recent: ActionEntry[] };
+export type ActionsSnapshot = { containers: string[]; ci_owners: string[]; recent: ActionEntry[] };
 
 export type ActionRequest = { path: string; body?: Record<string, string>; label: string; question: string; warning: string; danger?: boolean };
 
@@ -46,5 +46,7 @@ export function cancelAction(job: { repo: string; run_id: number; workflow: stri
     danger: true,
   };
 }
+
+export const canRunCi = (owners: string[], repo: string) => owners.includes(repo.split("/")[0].toLowerCase());
 
 export const actionFailed = (entry: ActionEntry) => entry.result.startsWith("failed");

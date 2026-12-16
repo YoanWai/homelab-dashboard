@@ -8,7 +8,7 @@ import { useNowSeconds } from "@/lib/use-live-series";
 
 type ActionsState = { snapshot: ActionsSnapshot; ask: (request: ActionRequest) => void };
 
-const NO_ACTIONS: ActionsSnapshot = { containers: [], ci: false, recent: [] };
+const NO_ACTIONS: ActionsSnapshot = { containers: [], ci_owners: [], recent: [] };
 const ActionsContext = createContext<ActionsState>({ snapshot: NO_ACTIONS, ask: () => {} });
 
 export const useActions = () => useContext(ActionsContext).snapshot;

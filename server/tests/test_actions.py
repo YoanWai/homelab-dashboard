@@ -84,7 +84,7 @@ def client(tmp_path, docker, containers):
         host="h",
         db_path=tmp_path / "d.db",
         auth=AuthSettings(password_hash_file=tmp_path / "hash", guest_hosts=["localhost:1"]),
-        actions=ActionSettings(docker_socket=docker.path, containers=["web-1"], github_token_file=tmp_path / "token"),
+        actions=ActionSettings(docker_socket=docker.path, containers=["web-1"], github_token_files={"Acme": tmp_path / "token"}),
     )
     with TestClient(create_app(settings, [containers], store)) as client:
         token = client.post("/api/login", json={"password": "a long password"}, headers=SITE).cookies[SESSION_COOKIE]
@@ -103,7 +103,7 @@ def test_listed_container_is_restarted_and_logged(client, docker):
     assert client.post("/api/containers/web-1/restart", headers=client.signed_in).json() == {"ok": True}
     assert docker.seen == ["/containers/web-1/restart?t=10"]
     status = client.get("/api/actions", headers=client.signed_in).json()
-    assert status["containers"] == ["web-1"] and status["ci"] is True
+    assert status["containers"] == ["web-1"] and status["ci_owners"] == ["acme"]
     entry = status["recent"][0]
     assert (entry["user"], entry["action"], entry["target"], entry["result"]) == ("owner", "restart", "web-1", "ok")
 
@@ -126,7 +126,7 @@ def test_guests_and_other_sites_cannot_act(client, docker):
     assert client.post("/api/containers/web-1/stop", headers=SITE).status_code == 401
     assert client.post("/api/containers/web-1/stop", headers={**client.signed_in, "origin": "https://evil.example"}).status_code == 403
     assert docker.seen == []
-    assert client.get("/api/actions", headers=GUEST).json() == {"containers": [], "ci": False, "recent": []}
+    assert client.get("/api/actions", headers=GUEST).json() == {"containers": [], "ci_owners": [], "recent": []}
 
 
 def test_ci_rerun_calls_github_for_known_runs_only(client, monkeypatch):
@@ -142,7 +142,8 @@ def test_ci_rerun_calls_github_for_known_runs_only(client, monkeypatch):
     assert calls[0].full_url == "https://api.github.com/repos/acme/app/actions/runs/7/rerun-failed-jobs"
     assert calls[0].get_method() == "POST" and calls[0].get_header("Authorization") == "Bearer github-secret"
     assert post(8, "acme/app").status_code == 404
-    assert post(7, "other/app").status_code == 404
+    assert post(7, "acme/other").status_code == 404
+    assert post(7, "other/app").status_code == 403
     assert post(7, "acme/../x").status_code == 422
     assert post(7, "acme/app", "delete").status_code == 422
     assert len(calls) == 1

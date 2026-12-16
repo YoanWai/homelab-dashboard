@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cancelAction, containerActions, rerunAction } from "./actions";
+import { canRunCi, cancelAction, containerActions, rerunAction } from "./actions";
 
 test("a running container can be restarted or stopped, a stopped one started", () => {
   expect(containerActions("web-1", true).map((action) => action.path)).toEqual([
@@ -17,4 +17,9 @@ test("only failed and cancelled runs offer a re-run", () => {
   expect(rerunAction({ ...result, run_id: 0, conclusion: "failure" })).toBeNull();
   expect(cancelAction({ ...result, run_id: 0 })).toBeNull();
   expect(cancelAction(result)?.body).toEqual({ repo: "acme/app" });
+});
+
+test("CI actions show only for owners with a token", () => {
+  expect(canRunCi(["acme"], "Acme/app")).toBe(true);
+  expect(canRunCi(["acme"], "other/app")).toBe(false);
 });

@@ -94,7 +94,7 @@ class ActionSettings(BaseModel):
 
     docker_socket: Path | None = None
     containers: list[Annotated[str, Field(pattern=CONTAINER_NAME)]] = []
-    github_token_file: Path | None = None
+    github_token_files: dict[str, Path] = {}
 
     @model_validator(mode="after")
     def require_socket_for_containers(self) -> "ActionSettings":
