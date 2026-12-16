@@ -187,9 +187,9 @@ export function ChecksCard({ snapshot, error }: { snapshot: ChecksSnapshot; erro
       {checks.length === 0 ? (
         <p className="text-sm text-dim">The checks file has no entries yet.</p>
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="check-grid">
           {checks.map((check) => (
-            <li key={check.key} className="flex items-start gap-3 text-sm">
+            <li key={check.key} className="check-item" data-failing={!check.ok || undefined}>
               <span
                 className={`state-dot mt-1.5 shrink-0 ${check.ok ? "text-jade" : check.severity === "critical" ? "text-rose" : "text-ember"}`}
                 data-tone={check.ok ? "running" : "alarm"}
@@ -200,7 +200,7 @@ export function ChecksCard({ snapshot, error }: { snapshot: ChecksSnapshot; erro
                   {check.key}
                   <span className="sr-only">{check.ok ? ", passing" : ", failing"}</span>
                 </span>
-                <span className="break-words text-xs text-dim">{check.message}</span>
+                {check.message !== "ok" && <span className="break-words text-xs text-dim">{check.message}</span>}
               </span>
             </li>
           ))}

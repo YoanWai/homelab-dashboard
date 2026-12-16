@@ -2,6 +2,7 @@
 
 import type { CSSProperties, ReactNode } from "react";
 import { ActionButton, useActions } from "@/components/actions";
+import { ViewLink } from "@/components/view-nav";
 import { canRunCi, cancelAction, rerunAction, type ActionRequest } from "@/lib/actions";
 import { formatAge } from "@/lib/alerts";
 import {
@@ -28,7 +29,6 @@ import {
 } from "@/lib/ci";
 import { useNowSeconds, usePolled } from "@/lib/use-live-series";
 
-export const CI_SECTION_ID = "ci";
 const INSIGHTS_POLL_MILLISECONDS = 60_000;
 const CONCLUSION_LABEL: Record<CiConclusion, string> = { success: "Passed", failure: "Failed", cancelled: "Cancelled", skipped: "Skipped", unknown: "Finished" };
 const STATUS_LABEL: Record<CiRunnerStatus, string> = { busy: "Running", idle: "Ready", offline: "Offline", starting: "Starting", unknown: "Unknown" };
@@ -388,10 +388,10 @@ export function FlakyJobs({ insights, now }: { insights: CiInsights; now: number
 export function CiBadge({ snapshot }: { snapshot: CiSnapshot }) {
   const busy = snapshot.runners.some((runner) => runner.status === "busy");
   return (
-    <a href={`#${CI_SECTION_ID}`} className="alert-badge ci-badge" data-busy={busy || undefined} data-stale={snapshot.stale || undefined}>
+    <ViewLink view="ci" className="alert-badge ci-badge" data-busy={busy || undefined} data-stale={snapshot.stale || undefined}>
       <span className="ci-badge-wheel" aria-hidden />
       <span className="tabular-nums">{busyHeadline(snapshot.runners)}</span>
-    </a>
+    </ViewLink>
   );
 }
 
@@ -402,7 +402,7 @@ export function CiSection({ snapshot, error }: { snapshot: CiSnapshot; error: st
   const groups = runnerGroups(snapshot.runners);
   let order = 0;
   return (
-    <section id={CI_SECTION_ID} aria-labelledby="ci-title" className="flex scroll-mt-6 flex-col gap-5" data-stale={snapshot.stale || undefined}>
+    <section aria-labelledby="ci-title" className="flex flex-col gap-5" data-stale={snapshot.stale || undefined}>
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
         <h2 id="ci-title" className="text-lg font-medium text-mist">
           CI runners
@@ -420,9 +420,9 @@ export function CiSection({ snapshot, error }: { snapshot: CiSnapshot; error: st
           {snapshot.taken_at === null ? "Runners show here once the first snapshot is read." : "The snapshot lists no runners."}
         </p>
       ) : (
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-wrap gap-5">
           {groups.map((group) => (
-            <div key={group.scope} className="flex flex-col gap-2.5">
+            <div key={group.scope} className="ci-group" style={{ "--runners": group.runners.length } as CSSProperties}>
               <h3 className="flex items-baseline gap-3 text-sm text-mist">
                 <span className="min-w-0 [overflow-wrap:anywhere]">{group.scope || "No scope"}</span>
                 <span className="text-xs text-dim tabular-nums">{busyHeadline(group.runners)}</span>

@@ -45,9 +45,9 @@ export function ContainerTimeline() {
   return (
     <section aria-labelledby="container-changes-title" className="panel-card">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 pb-4">
-        <h3 id="container-changes-title" className="text-base font-medium text-mist">
+        <h2 id="container-changes-title" className="text-lg font-medium text-mist">
           Recent changes
-        </h3>
+        </h2>
         {polled.data && (
           <p className="text-sm text-dim tabular-nums">
             {changesHeadline(events.length)}

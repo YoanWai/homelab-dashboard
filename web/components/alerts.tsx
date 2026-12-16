@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { ViewLink } from "@/components/view-nav";
 import { formatAge, freshKeys, sortActive, watcherLine, worstSeverity, type Alert, type AlertsSnapshot, type Severity } from "@/lib/alerts";
 import { useNowSeconds } from "@/lib/use-live-series";
 
-export const ALERTS_SECTION_ID = "alerts";
 const ALERTS_TITLE_ID = "alerts-title";
 const SEVERITY_TEXT: Record<Severity, string> = { warning: "text-ember", critical: "text-rose" };
 const SEVERITY_LABEL: Record<Severity, string> = { warning: "Warning", critical: "Critical" };
@@ -48,14 +48,14 @@ function RecentTimeline({ recent, now }: { recent: Alert[]; now: number | null }
   const durations = recent.map((item) => Math.max(0, (item.resolved_at ?? item.since) - item.since));
   const longest = Math.log1p(Math.max(1, ...durations));
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       <h3 className="text-sm font-medium text-mist">
         Recently resolved <span className="font-normal text-dim tabular-nums">{recent.length}</span>
       </h3>
       {recent.length === 0 ? (
         <p className="text-sm text-dim">Nothing has resolved yet. Finished alerts collect here with how long they lasted.</p>
       ) : (
-        <ol className="alert-timeline" tabIndex={0} aria-label="Recently resolved alerts, newest first">
+        <ol className="alert-timeline" data-fill={recent.length > 5 || undefined} tabIndex={0} aria-label="Recently resolved alerts, newest first">
           {recent.map((item, index) => (
             <li key={`${item.key}-${item.since}`} className={`timeline-item ${SEVERITY_TEXT[item.severity]}`}>
               <span className="timeline-dot" aria-hidden />
@@ -80,10 +80,10 @@ export function AlertsPanel({ snapshot, error }: { snapshot: AlertsSnapshot | nu
   const active = snapshot ? sortActive(snapshot.active) : [];
   const watcher = snapshot && now !== null ? watcherLine(snapshot.watch, now) : null;
   return (
-    <section id={ALERTS_SECTION_ID} aria-labelledby={ALERTS_TITLE_ID} className="scroll-mt-6">
+    <section aria-labelledby={ALERTS_TITLE_ID} className="panel-card flex flex-col">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 pb-4">
         <div className="flex items-baseline gap-4">
-          <h2 id={ALERTS_TITLE_ID} tabIndex={-1} className="text-lg font-medium text-mist">
+          <h2 id={ALERTS_TITLE_ID} className="text-lg font-medium text-mist">
             Alerts
           </h2>
           {snapshot && <p className="text-sm text-dim tabular-nums">{active.length === 0 ? "All clear" : `${active.length} active`}</p>}
@@ -105,7 +105,7 @@ export function AlertsPanel({ snapshot, error }: { snapshot: AlertsSnapshot | nu
       {snapshot === null ? (
         <p className="rounded-2xl border border-line bg-deep/60 p-5 text-sm text-dim">Loading alerts</p>
       ) : (
-        <div className="flex flex-col gap-6">
+        <div className="flex min-h-0 flex-1 flex-col gap-6">
           {active.length === 0 ? (
             <p className="all-clear">
               <span className="state-dot text-jade" data-tone="running" aria-hidden />
@@ -140,20 +140,15 @@ export function AlertBadge({ snapshot }: { snapshot: AlertsSnapshot }) {
   }
   const worst = worstSeverity(snapshot.active);
   const count = snapshot.active.length;
-  const showAlerts = () => {
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    document.getElementById(ALERTS_SECTION_ID)?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
-    document.getElementById(ALERTS_TITLE_ID)?.focus({ preventScroll: true });
-  };
   return (
     <>
-      <button type="button" onClick={showAlerts} className="alert-badge" data-severity={worst ?? "clear"}>
+      <ViewLink view="health" className="alert-badge" data-severity={worst ?? "clear"}>
         <span className="alert-badge-core" aria-hidden>
           {flare.count > 0 && <span key={flare.count} className="alert-badge-flare" />}
         </span>
         <span className="tabular-nums">{count === 0 ? "All clear" : `${count} ${count === 1 ? "alert" : "alerts"}`}</span>
         <span className="sr-only">, show alerts</span>
-      </button>
+      </ViewLink>
       <span className="sr-only" role="status">
         {flare.message}
       </span>

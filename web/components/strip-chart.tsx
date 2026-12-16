@@ -33,6 +33,7 @@ export function StripChart({
   windowSeconds,
   formatValue,
   yMax,
+  height = CHART_HEIGHT,
 }: {
   title: string;
   summary: ReactNode;
@@ -41,6 +42,7 @@ export function StripChart({
   windowSeconds: number;
   formatValue: (value: number) => string;
   yMax?: number;
+  height?: number;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const plotRef = useRef<uPlot | null>(null);
@@ -67,7 +69,7 @@ export function StripChart({
     const plot = new uPlot(
       {
         width: container.clientWidth,
-        height: CHART_HEIGHT,
+        height,
         padding: [10, 4, 0, 4],
         legend: { show: false },
         cursor: { show: false },
@@ -127,14 +129,14 @@ export function StripChart({
     dotsRef.current = lines.map((line) => makeDot(line.color));
     plot.over.append(...dotsRef.current.map(({ dot }) => dot));
     plotRef.current = plot;
-    const observer = new ResizeObserver(() => plot.setSize({ width: container.clientWidth, height: CHART_HEIGHT }));
+    const observer = new ResizeObserver(() => plot.setSize({ width: container.clientWidth, height }));
     observer.observe(container);
     return () => {
       observer.disconnect();
       plot.destroy();
       plotRef.current = null;
     };
-  }, [lines, formatValue]);
+  }, [height, lines, formatValue]);
 
   useEffect(() => {
     const plot = plotRef.current;

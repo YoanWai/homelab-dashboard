@@ -1,16 +1,21 @@
 import { headers } from "next/headers";
+import { notFound } from "next/navigation";
 import { Dashboard } from "@/components/dashboard";
 import { SignIn } from "@/components/sign-in";
 import { containerSeries, isRunning, SPARKLINE_SECONDS, type ContainersSnapshot } from "@/lib/containers";
 import { fetchSeriesWindow, type CardSpec } from "@/lib/series";
 import { forwardedHeaders, type Session } from "@/lib/session";
+import { viewFromPath } from "@/lib/views";
 
 export const dynamic = "force-dynamic";
 
 const PYTHON_URL = process.env.PYTHON_URL ?? "http://127.0.0.1:8001";
 const INITIAL_WINDOW_SECONDS = 3600;
 
-export default async function Home({ searchParams }: PageProps<"/">) {
+export default async function Home({ params, searchParams }: PageProps<"/[[...view]]">) {
+  const { view = [] } = await params;
+  if (viewFromPath(`/${view.join("/")}`) === null) notFound();
+
   const init: RequestInit = { cache: "no-store", headers: forwardedHeaders(await headers()) };
 
   async function fetchJson<T>(path: string): Promise<T> {

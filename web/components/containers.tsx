@@ -2,7 +2,6 @@
 
 import { useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ActionButton, useActions } from "@/components/actions";
-import { ContainerTimeline } from "@/components/container-timeline";
 import { StripChart, type StripLine } from "@/components/strip-chart";
 import { containerActions } from "@/lib/actions";
 import {
@@ -12,6 +11,7 @@ import {
   memoryTotal,
   portHref,
   sharedNetworkLabel,
+  splitColumns,
   sparklinePath,
   SPARKLINE_SECONDS,
   stateTone,
@@ -270,7 +270,7 @@ function ContainerItem({
   const networkLabel = sharedNetworkLabel(row);
   const panelId = `${containerRowId(row.name)}-charts`;
   return (
-    <li id={containerRowId(row.name)} className="scroll-mt-6 border-t border-line/70 first:border-t-0">
+    <li id={containerRowId(row.name)} className="scroll-mt-20 border-t border-line/70 first:border-t-0">
       <button
         type="button"
         aria-expanded={expanded}
@@ -280,7 +280,7 @@ function ContainerItem({
       >
         <span className={`state-dot [grid-area:dot] ${TONE_CLASSES[tone]}`} data-tone={tone} aria-hidden />
         <span className="flex min-w-0 flex-col [grid-area:name]">
-          <span className="truncate font-medium text-mist">{row.name}</span>
+          <span className="font-medium text-mist [overflow-wrap:anywhere]">{row.name}</span>
           {row.description && row.description !== row.project_description && (
             <span className="truncate text-xs text-mist/70">{row.description}</span>
           )}
@@ -401,56 +401,57 @@ export function ContainersSection({
           No containers yet. Start one and it shows up here within 10 seconds.
         </p>
       ) : (
-        <div className="flex flex-col gap-6">
-          <div className="hidden px-2 text-xs text-dim md:grid md:grid-cols-[0.75rem_minmax(0,1.3fr)_minmax(0,2.7fr)_1rem] md:gap-x-3.5" aria-hidden>
-            <span />
-            <span>Name and image</span>
-            <span className="grid grid-cols-3 gap-4">
-              <span>CPU, last 15 min</span>
-              <span>Memory, last 15 min</span>
-              <span>Network</span>
-            </span>
-          </div>
-          {groups.map((group) => {
-            const color = colors.get(group.project) ?? PALETTE.mist;
-            const headingId = `project-${group.project ?? "standalone"}`;
-            const projectMemory = memoryTotal(group.rows, liveMemory);
-            const projectDescription = group.rows[0].project_description;
-            return (
-              <div key={group.project ?? ""} role="group" aria-labelledby={headingId}>
-                <h3 id={headingId} className="flex items-center gap-2.5 px-2 pb-1 text-sm font-medium" style={{ color }}>
-                  <span className="size-2 rotate-45 rounded-[2px]" style={{ background: color, boxShadow: `0 0 8px ${color}` }} aria-hidden />
-                  <span className="min-w-0 truncate">{group.project ?? "Not in a compose project"}</span>
-                  <span className="text-xs font-normal text-dim tabular-nums">{group.rows.length}</span>
-                  {projectMemory !== undefined && (
-                    <span className="ml-auto text-xs font-normal text-dim tabular-nums">
-                      <span className="text-ember/90">{formatBytes(projectMemory)}</span> memory
-                    </span>
-                  )}
-                </h3>
-                {group.project !== null && projectDescription && (
-                  <p className="truncate px-2 pb-1 pl-[1.375rem] text-xs text-dim">{projectDescription}</p>
-                )}
-                <ul>
-                  {group.rows.map((row) => (
-                    <ContainerItem
-                      key={row.id}
-                      row={row}
-                      data={data}
-                      windowSeconds={windowSeconds}
-                      expanded={expanded.has(row.name)}
-                      onToggle={onToggle}
-                    />
-                  ))}
-                </ul>
+        <div className="container-columns">
+          {splitColumns(groups).map((column, columnIndex) => (
+            <div key={columnIndex} className="flex min-w-0 flex-col gap-6">
+              <div data-repeated={columnIndex > 0 || undefined} className="hidden px-2 text-xs text-dim md:grid md:grid-cols-[0.75rem_minmax(0,1.3fr)_minmax(0,2.7fr)_1rem] md:gap-x-3.5" aria-hidden>
+                <span />
+                <span>Name and image</span>
+                <span className="grid grid-cols-3 gap-4">
+                  <span>CPU, last 15 min</span>
+                  <span>Memory, last 15 min</span>
+                  <span>Network</span>
+                </span>
               </div>
-            );
-          })}
+              {column.map((group) => {
+                const color = colors.get(group.project) ?? PALETTE.mist;
+                const headingId = `project-${group.project ?? "standalone"}`;
+                const projectMemory = memoryTotal(group.rows, liveMemory);
+                const projectDescription = group.rows[0].project_description;
+                return (
+                  <div key={group.project ?? ""} role="group" aria-labelledby={headingId}>
+                    <h3 id={headingId} className="flex items-center gap-2.5 px-2 pb-1 text-sm font-medium" style={{ color }}>
+                      <span className="size-2 rotate-45 rounded-[2px]" style={{ background: color, boxShadow: `0 0 8px ${color}` }} aria-hidden />
+                      <span className="min-w-0 truncate">{group.project ?? "Not in a compose project"}</span>
+                      <span className="text-xs font-normal text-dim tabular-nums">{group.rows.length}</span>
+                      {projectMemory !== undefined && (
+                        <span className="ml-auto text-xs font-normal text-dim tabular-nums">
+                          <span className="text-ember/90">{formatBytes(projectMemory)}</span> memory
+                        </span>
+                      )}
+                    </h3>
+                    {group.project !== null && projectDescription && (
+                      <p className="truncate px-2 pb-1 pl-[1.375rem] text-xs text-dim">{projectDescription}</p>
+                    )}
+                    <ul>
+                      {group.rows.map((row) => (
+                        <ContainerItem
+                          key={row.id}
+                          row={row}
+                          data={data}
+                          windowSeconds={windowSeconds}
+                          expanded={expanded.has(row.name)}
+                          onToggle={onToggle}
+                        />
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
       )}
-      <div className="pt-8">
-        <ContainerTimeline />
-      </div>
     </section>
   );
 }

@@ -17,6 +17,7 @@ import {
   sharedNetworkLabel,
   unavailableHeadline,
   sparklinePath,
+  splitColumns,
   stateTone,
   timelineOffset,
   type ContainerEvent,
@@ -229,4 +230,14 @@ test("changesHeadline names the cap instead of a 24 hour count when the list is 
   expect(changesHeadline(1)).toBe("1 change in the last 24 hours");
   expect(changesHeadline(499)).toBe("499 changes in the last 24 hours");
   expect(changesHeadline(500)).toBe("Latest 500 changes");
+});
+
+test("container groups split into two columns of about equal length, with trailing groups evening them out", () => {
+  const group = (project: string, count: number) => ({ project, rows: Array.from({ length: count }, () => ({}) as ContainerRow) });
+  const sizes = (counts: number[]) => splitColumns(counts.map((count, index) => group(String(index), count))).map((column) => column.length);
+  expect(sizes([3, 2, 1, 4, 8, 1, 1])).toEqual([4, 3]);
+  expect(sizes([3, 2, 1, 4, 1, 10, 1, 1, 1])).toEqual([6, 3]);
+  expect(sizes([2, 2])).toEqual([1, 1]);
+  expect(sizes([5])).toEqual([1]);
+  expect(sizes([])).toEqual([0]);
 });

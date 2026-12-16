@@ -95,6 +95,22 @@ export const isRunning = (row: ContainerRow) => row.state === "running";
 
 const snapshotValue = (row: ContainerRow, key: SortKey) => (key === "cpu" ? row.cpu_percent : row.memory_bytes);
 
+/** Splits the groups once into two columns of about equal length, in order apart from trailing groups that even them out, so nothing jumps when a row opens. */
+export function splitColumns(groups: ContainerGroup[]): ContainerGroup[][] {
+  const total = groups.reduce((sum, group) => sum + group.rows.length, 0);
+  let before = 0;
+  const cut = groups.findIndex((group) => {
+    const middle = before + group.rows.length / 2;
+    before += group.rows.length;
+    return middle > total / 2;
+  });
+  if (cut <= 0) return [groups];
+  const [left, right] = [groups.slice(0, cut), groups.slice(cut)];
+  const length = (column: ContainerGroup[]) => column.reduce((sum, group) => sum + group.rows.length, 0);
+  while (right.length > 1 && length(left) + right[right.length - 1].rows.length < length(right)) left.push(right.pop()!);
+  return [left, right];
+}
+
 export function groupContainers(
   rows: ContainerRow[],
   sortKey: SortKey,

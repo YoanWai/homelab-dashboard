@@ -14,7 +14,7 @@ A self-hosted dashboard for a home server. Python (FastAPI) collects host metric
 - Login with Cloudflare Access or a password
 - Your own cards and charts from any program that prints JSON
 - Optional actions: start, stop and restart listed containers, re-run and cancel CI runs, with a confirm step and an action log
-- Dark, animated dashboard
+- Dark, animated dashboard with a page per topic: overview, health, services, containers, CI and history
 - Crash-safe launcher that supervises the API and the web server
 - One Docker image
 

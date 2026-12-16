@@ -15,7 +15,7 @@ import { useNowSeconds } from "@/lib/use-live-series";
 
 const STATUS_TEXT: Record<CardStatus, string> = { ok: "text-jade", warning: "text-ember", critical: "text-rose", unknown: "text-dim" };
 const STATUS_DOT: Record<CardStatus, StateTone> = { ok: "running", warning: "warning", critical: "alarm", unknown: "stopped" };
-const SCROLLING_ITEMS = 8;
+const SHORT_CARD_ITEMS = 6;
 
 function CardPanel({ card, now, order }: { card: CustomCard; now: number | null; order: number }) {
   const worst = worstStatus(card.items);
@@ -44,8 +44,6 @@ function CardPanel({ card, now, order }: { card: CustomCard; now: number | null;
       ) : (
         <ul
           className="card-items"
-          tabIndex={card.items.length > SCROLLING_ITEMS ? 0 : undefined}
-          aria-label={card.items.length > SCROLLING_ITEMS ? `${card.title}, ${card.items.length} items` : undefined}
         >
           {card.items.map((item, index) => (
             <li
@@ -81,11 +79,13 @@ function CardPanel({ card, now, order }: { card: CustomCard; now: number | null;
 
 export function CustomCardsSection({ snapshot, error }: { snapshot: CustomCardsSnapshot; error: string | null }) {
   const now = useNowSeconds();
+  const shortCards = snapshot.cards.filter((card) => card.items.length <= SHORT_CARD_ITEMS);
+  const longCards = snapshot.cards.filter((card) => card.items.length > SHORT_CARD_ITEMS);
   return (
-    <section aria-labelledby="custom-cards-title" className="flex flex-col gap-4">
+    <section aria-labelledby="custom-cards-title" className="flex flex-col gap-6">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h2 id="custom-cards-title" className="text-lg font-medium text-mist">
-          Cards
+          Services
         </h2>
         <p className="text-sm text-dim tabular-nums">
           {snapshot.cards.length === 1 ? "1 card" : `${snapshot.cards.length} cards`} from your scripts
@@ -97,11 +97,18 @@ export function CustomCardsSection({ snapshot, error }: { snapshot: CustomCardsS
           No card files yet. Drop a JSON card into the cards folder and it shows up here within 15 seconds.
         </p>
       ) : (
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-2 xl:grid-cols-3">
-          {snapshot.cards.map((card, order) => (
-            <CardPanel key={card.file} card={card} now={now} order={order} />
-          ))}
-        </div>
+        <>
+          {[shortCards, longCards].map(
+            (cards, group) =>
+              cards.length > 0 && (
+                <div key={group} className={group === 0 ? "card-row" : "flex flex-col gap-6"}>
+                  {cards.map((card, index) => (
+                    <CardPanel key={card.file} card={card} now={now} order={group * shortCards.length + index} />
+                  ))}
+                </div>
+              ),
+          )}
+        </>
       )}
       {snapshot.errors.length > 0 && (
         <ul className="flex flex-col gap-1 text-xs text-dim" aria-label="Card files that were skipped">

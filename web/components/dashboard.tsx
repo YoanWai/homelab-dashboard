@@ -1,17 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ActionLog, ActionsProvider } from "@/components/actions";
 import { AlertBadge, AlertsPanel } from "@/components/alerts";
 import { CiBadge, CiSection } from "@/components/ci";
+import { ContainerTimeline } from "@/components/container-timeline";
 import { ContainersSection, containerRowId } from "@/components/containers";
 import { CustomCardsSection } from "@/components/custom-cards";
 import { ChecksCard, HeartbeatsCard } from "@/components/heartbeats";
 import { SignOut } from "@/components/sign-in";
 import { Orrery, type Satellite } from "@/components/orrery";
+import { OverviewTiles } from "@/components/overview-tiles";
 import { Readouts } from "@/components/readouts";
 import { StripChart, type StripLine } from "@/components/strip-chart";
+import { openView, ViewNav } from "@/components/view-nav";
 import {
   containerSeries,
   formatUptime,
@@ -30,6 +34,7 @@ import { PALETTE } from "@/lib/palette";
 import { latestValue, SERIES, type CardSpec, type SeriesData } from "@/lib/series";
 import type { Viewer } from "@/lib/session";
 import { useContainers, useLiveSeries, usePolled, type ConnectionState } from "@/lib/use-live-series";
+import { viewFromPath, type ViewId } from "@/lib/views";
 
 const WINDOWS = [
   { seconds: 15 * 60, label: "15 min" },
@@ -50,6 +55,8 @@ const DISK_LINES: StripLine[] = [
 ];
 const METRIC_COLORS = [PALETTE.signal, PALETTE.aurora, PALETTE.jade, PALETTE.ember];
 const ACTIONS_POLL_MILLISECONDS = 60_000;
+const HISTORY_CHART_HEIGHT = 168;
+const VIEW_SWITCH_MILLISECONDS = 150;
 const STATUS_POLL_MILLISECONDS = 15_000;
 const CI_POLL_MILLISECONDS = 10_000;
 const formatShortBytes = (value: number) => formatBytes(value).replace(/\.0 /, " ");
@@ -142,6 +149,7 @@ export function Dashboard({
   initialWindowSeconds: number;
   initialContainers: ContainersSnapshot | null;
 }) {
+  const view = viewFromPath(usePathname()) ?? "overview";
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const alerts = usePolled<AlertsSnapshot>("/api/alerts", STATUS_POLL_MILLISECONDS, "Could not refresh alerts. Showing the last known state.");
   const heartbeats = usePolled<Heartbeat[]>("/api/heartbeats", STATUS_POLL_MILLISECONDS, "Could not refresh heartbeats. Showing the last known state.");
@@ -206,9 +214,11 @@ export function Dashboard({
   const showContainer = useCallback(
     (name: string) => {
       if (!expanded.has(name)) toggleContainer(name);
+      openView("containers");
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      requestAnimationFrame(() =>
-        document.getElementById(containerRowId(name))?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" }),
+      window.setTimeout(
+        () => document.getElementById(containerRowId(name))?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" }),
+        VIEW_SWITCH_MILLISECONDS,
       );
     },
     [expanded, toggleContainer],
@@ -238,34 +248,23 @@ export function Dashboard({
     battery: latest(SERIES.battery),
   };
 
-  return (
-    <ActionsProvider snapshot={actions.data} refresh={refreshAfterAction}>
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-6 sm:px-8 sm:py-10">
-      <header className="intro-rise flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight text-mist sm:text-4xl">{host}</h1>
-          <p className="mt-1 text-sm text-dim">
-            {uptime === undefined ? "Your home server, right now" : formatUptime(uptime)}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          {alerts.data && <AlertBadge snapshot={alerts.data} />}
-          {ci.data?.configured && <CiBadge snapshot={ci.data} />}
-          <LiveStatus connection={connection} lastEventAt={lastEventAt} />
-          {viewer.method === "password" && <SignOut />}
-          {offerSignIn && (
-            <Link href="/?sign-in" className="text-sm text-dim underline-offset-4 hover:text-mist hover:underline">
-              Sign in
-            </Link>
-          )}
-        </div>
-      </header>
+  const hidden = new Set<ViewId>();
+  if (alerts.missing && !hasHeartbeats && !hasChecks) hidden.add("health");
+  if (customCards.data?.configured === false) hidden.add("services");
+  if (snapshot === null) hidden.add("containers");
+  if (ci.data?.configured === false) hidden.add("ci");
+  const counts = {
+    health: alerts.data?.active.length,
+    ci: ci.data?.runners.filter((runner) => runner.status === "busy").length,
+  };
 
-      <section className="grid gap-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(20rem,1fr)] lg:items-center">
+  const renderView: Record<ViewId, () => ReactNode> = {
+    overview: () => (
+      <section className="grid gap-8 lg:grid-cols-[minmax(0,1.45fr)_minmax(22rem,1fr)] lg:items-center">
         <div className="orrery-frame aspect-square sm:aspect-[4/3]">
           <Orrery machine={machine} satellites={satellites} pulseKey={lastEventAt} onSelectSatellite={showContainer} />
         </div>
-        <div className="intro-rise [animation-delay:400ms]">
+        <div className="flex flex-col gap-6">
           <Readouts
             readings={{
               ...machine,
@@ -274,34 +273,43 @@ export function Dashboard({
               swap: latest(SERIES.swap),
             }}
           />
+          <OverviewTiles alerts={alerts.data} checks={checks.data} cards={customCards.data} containers={snapshot} ci={ci.data} />
         </div>
       </section>
-
-      {(!alerts.missing || hasHeartbeats || hasChecks) && (
-        <div className="intro-rise grid grid-cols-[minmax(0,1fr)] gap-8 [animation-delay:550ms] lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start">
-          {!alerts.missing && <AlertsPanel snapshot={alerts.data} error={alerts.error} />}
-          {(hasHeartbeats || hasChecks) && (
-            <div className="flex flex-col gap-6">
-              {heartbeats.data && hasHeartbeats && <HeartbeatsCard heartbeats={heartbeats.data} error={heartbeats.error} canCopy={canCopyPingUrls} />}
-              {checks.data && hasChecks && <ChecksCard snapshot={checks.data} error={checks.error} />}
-            </div>
-          )}
+    ),
+    health: () => (
+      <div className="fill-row">
+        {!alerts.missing && <AlertsPanel snapshot={alerts.data} error={alerts.error} />}
+        {(hasHeartbeats || hasChecks) && (
+          <div className="flex min-w-0 flex-col gap-6 [&>:last-child]:flex-1">
+            {heartbeats.data && hasHeartbeats && <HeartbeatsCard heartbeats={heartbeats.data} error={heartbeats.error} canCopy={canCopyPingUrls} />}
+            {checks.data && hasChecks && <ChecksCard snapshot={checks.data} error={checks.error} />}
+          </div>
+        )}
+      </div>
+    ),
+    services: () => customCards.data && <CustomCardsSection snapshot={customCards.data} error={customCards.error} />,
+    containers: () =>
+      snapshot && (
+        <div className="flex flex-col gap-8">
+          <ContainersSection
+            snapshot={snapshot}
+            refreshError={refreshError}
+            colors={colors}
+            data={data}
+            windowSeconds={windowSeconds}
+            expanded={expanded}
+            onToggle={toggleContainer}
+          />
+          <div className="fill-row">
+            <ContainerTimeline />
+            <ActionLog />
+          </div>
         </div>
-      )}
-
-      {customCards.data?.configured && (
-        <div className="intro-rise [animation-delay:620ms]">
-          <CustomCardsSection snapshot={customCards.data} error={customCards.error} />
-        </div>
-      )}
-
-      {ci.data?.configured && (
-        <div className="intro-rise [animation-delay:660ms]">
-          <CiSection snapshot={ci.data} error={ci.error} />
-        </div>
-      )}
-
-      <section aria-labelledby="history-title" className="intro-rise [animation-delay:700ms]">
+      ),
+    ci: () => ci.data && <CiSection snapshot={ci.data} error={ci.error} />,
+    history: () => (
+      <section aria-labelledby="history-title">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
           <h2 id="history-title" className="text-lg font-medium text-mist">
             History
@@ -321,74 +329,100 @@ export function Dashboard({
           </div>
         </div>
         {historyError && <p className="pb-3 text-sm text-ember">{historyError}</p>}
-        <StripChart
-          title="CPU"
-          summary={<BigValue value={machine.cpu} format={formatPercent} className="text-aurora" />}
-          lines={CPU_LINES}
-          data={data}
-          windowSeconds={windowSeconds}
-          formatValue={formatPercent}
-          yMax={100}
-        />
-        <StripChart
-          title="Memory"
-          summary={<BigValue value={machine.memoryUsed} format={formatBytes} className="text-ember" />}
-          lines={MEMORY_LINES}
-          data={data}
-          windowSeconds={windowSeconds}
-          formatValue={formatShortBytes}
-          yMax={memoryTotal}
-        />
-        <StripChart
-          title="Network"
-          summary={<RateLines first={machine.receive} second={machine.transmit} labels={["In", "Out"]} classes={["text-signal", "text-signal-soft"]} />}
-          lines={NETWORK_LINES}
-          data={data}
-          windowSeconds={windowSeconds}
-          formatValue={formatShortRate}
-        />
-        <StripChart
-          title="Disk activity"
-          summary={<RateLines first={machine.diskRead} second={machine.diskWrite} labels={["Read", "Write"]} classes={["text-jade", "text-jade-soft"]} />}
-          lines={DISK_LINES}
-          data={data}
-          windowSeconds={windowSeconds}
-          formatValue={formatShortRate}
-        />
-        <StripChart
-          title="Load, 1 minute average"
-          summary={<BigValue value={latest(SERIES.load)} format={formatLoad} className="text-aurora" />}
-          lines={LOAD_LINES}
-          data={data}
-          windowSeconds={windowSeconds}
-          formatValue={formatLoad}
-        />
-        {metricCharts.map(({ title, lines }) => (
+        <div className="history-grid">
           <StripChart
-            key={lines[0].name}
-            title={title}
-            summary={<BigValue value={latest(lines[0].name)} format={formatPlain} className="text-mist" />}
-            lines={lines}
+            title="CPU"
+            summary={<BigValue value={machine.cpu} format={formatPercent} className="text-aurora" />}
+            lines={CPU_LINES}
             data={data}
             windowSeconds={windowSeconds}
-            formatValue={formatPlain}
+            height={HISTORY_CHART_HEIGHT}
+            formatValue={formatPercent}
+            yMax={100}
           />
-        ))}
+          <StripChart
+            title="Memory"
+            summary={<BigValue value={machine.memoryUsed} format={formatBytes} className="text-ember" />}
+            lines={MEMORY_LINES}
+            data={data}
+            windowSeconds={windowSeconds}
+            height={HISTORY_CHART_HEIGHT}
+            formatValue={formatShortBytes}
+            yMax={memoryTotal}
+          />
+          <StripChart
+            title="Network"
+            summary={<RateLines first={machine.receive} second={machine.transmit} labels={["In", "Out"]} classes={["text-signal", "text-signal-soft"]} />}
+            lines={NETWORK_LINES}
+            data={data}
+            windowSeconds={windowSeconds}
+            height={HISTORY_CHART_HEIGHT}
+            formatValue={formatShortRate}
+          />
+          <StripChart
+            title="Disk activity"
+            summary={<RateLines first={machine.diskRead} second={machine.diskWrite} labels={["Read", "Write"]} classes={["text-jade", "text-jade-soft"]} />}
+            lines={DISK_LINES}
+            data={data}
+            windowSeconds={windowSeconds}
+            height={HISTORY_CHART_HEIGHT}
+            formatValue={formatShortRate}
+          />
+          <StripChart
+            title="Load, 1 minute average"
+            summary={<BigValue value={latest(SERIES.load)} format={formatLoad} className="text-aurora" />}
+            lines={LOAD_LINES}
+            data={data}
+            windowSeconds={windowSeconds}
+            height={HISTORY_CHART_HEIGHT}
+            formatValue={formatLoad}
+          />
+          {metricCharts.map(({ title, lines }) => (
+            <StripChart
+              key={lines[0].name}
+              title={title}
+              summary={<BigValue value={latest(lines[0].name)} format={formatPlain} className="text-mist" />}
+              lines={lines}
+              data={data}
+              windowSeconds={windowSeconds}
+              height={HISTORY_CHART_HEIGHT}
+              formatValue={formatPlain}
+            />
+          ))}
+        </div>
       </section>
+    ),
+  };
 
-      {snapshot && (
-        <ContainersSection
-          snapshot={snapshot}
-          refreshError={refreshError}
-          colors={colors}
-          data={data}
-          windowSeconds={windowSeconds}
-          expanded={expanded}
-          onToggle={toggleContainer}
-        />
-      )}
-      <ActionLog />
-    </div>
+  return (
+    <ActionsProvider snapshot={actions.data} refresh={refreshAfterAction}>
+      <div className="mx-auto flex w-full max-w-[100rem] flex-col gap-4 px-4 py-6 sm:px-8">
+        <header className="intro-rise flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
+          <div>
+            <h1 className="text-3xl font-semibold tracking-tight text-mist sm:text-4xl">{host}</h1>
+            <p className="mt-1 text-sm text-dim">
+              {uptime === undefined ? "Your home server, right now" : formatUptime(uptime)}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            {alerts.data && <AlertBadge snapshot={alerts.data} />}
+            {ci.data?.configured && <CiBadge snapshot={ci.data} />}
+            <LiveStatus connection={connection} lastEventAt={lastEventAt} />
+            {viewer.method === "password" && <SignOut />}
+            {offerSignIn && (
+              <Link href="/?sign-in" className="text-sm text-dim underline-offset-4 hover:text-mist hover:underline">
+                Sign in
+              </Link>
+            )}
+          </div>
+        </header>
+        <div className="view-bar">
+          <ViewNav current={view} hidden={hidden} counts={counts} />
+        </div>
+        <div key={view} className="view-enter">
+          {renderView[view]()}
+        </div>
+      </div>
     </ActionsProvider>
   );
 }
