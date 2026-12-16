@@ -18,6 +18,8 @@ services:
       - ${DASHBOARD_CARDS_DIR:-/var/lib/homelab-dashboard/cards}:/host-cards:ro
       - ${DASHBOARD_DESCRIPTIONS_FILE:-/etc/homelab-dashboard/descriptions.conf}:/config/descriptions.conf:ro
       - ${DASHBOARD_CI_DIR:-/var/lib/homelab-dashboard/ci}:/host-ci:ro
+    environment:
+      TZ: ${TZ:-UTC}
     restart: unless-stopped
     pid: host
     healthcheck:

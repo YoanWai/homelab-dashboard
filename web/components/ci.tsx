@@ -28,7 +28,7 @@ import { useNowSeconds, usePolled } from "@/lib/use-live-series";
 
 export const CI_SECTION_ID = "ci";
 const INSIGHTS_POLL_MILLISECONDS = 60_000;
-const CONCLUSION_LABEL: Record<CiConclusion, string> = { success: "Passed", failure: "Failed", cancelled: "Cancelled", unknown: "Finished" };
+const CONCLUSION_LABEL: Record<CiConclusion, string> = { success: "Passed", failure: "Failed", cancelled: "Cancelled", skipped: "Skipped", unknown: "Finished" };
 const STATUS_LABEL: Record<CiRunnerStatus, string> = { busy: "Running", idle: "Ready", offline: "Offline", starting: "Starting", unknown: "Unknown" };
 const SNAPSHOT_TONE = { fresh: "text-dim", stale: "stale-badge", error: "text-rose", waiting: "text-dim" };
 const PIT_LIGHTS = 5;

@@ -145,11 +145,13 @@ Host scripts drop one JSON file per card into `cards_dir` (up to 20 files named 
 
 ### CI view
 
-A host timer writes runrack's snapshot JSON to `ci_snapshot_file` (a regular file, at most 2 MB, replaced atomically). Only `"schema": "runrack.snapshot/v1"` is accepted. The file is re-read at most every 10 s and a snapshot whose `takenAt` is older than 60 s counts as stale. An unreadable, half-written or wrong-schema file keeps the last good view, marks it stale and reports the reason in `error` (one log warning per distinct error). Text is cleaned of control characters and cut to a fixed length, and `url` fields pass through only when they start with `https://github.com/`. The dashboard makes no GitHub API calls. Mount the folder, not the file, so each replaced snapshot is seen. One way to write it, as root every 10 s from a systemd timer: `runrack --json --no-api --timeout 8s` into a temp file in that folder, `chgrp 10001` and `chmod 640` it, then `mv` it over `runrack.json`.
+runrack v0.4.0 or newer writes runrack's snapshot JSON to `ci_snapshot_file` (a regular file, at most 2 MB, replaced atomically). Only `"schema": "runrack.snapshot/v1"` is accepted. The file is re-read at most every 10 s and a snapshot whose `takenAt` is older than 60 s counts as stale. An unreadable, half-written or wrong-schema file keeps the last good view, marks it stale and reports the reason in `error` (one log warning per distinct error). Text is cleaned of control characters and cut to a fixed length, and `url` fields pass through only when they start with `https://github.com/`. The dashboard makes no GitHub API calls. Mount the folder, not the file, so each replaced snapshot is seen.
+
+Run runrack as a long-running service so it also keeps its job history: `runrack --json-file <dir>/runrack.json --every 10s --no-api`. See the runrack README for the unit. A service running as root needs a persistent `XDG_STATE_HOME` for the job history. Make `<dir>` group 10001 with mode 2750 (setgid). runrack writes the file with mode 0640, so the dashboard container (uid 10001) can read it.
 
 `GET /api/ci` returns the runners from the latest good snapshot (job, steps, `steps_done` of `steps_total`, `elapsed_seconds` measured at `takenAt`, `expected_seconds`) and the last 50 finished results from history. Every finished result seen in `recent` or `runners[].last` is stored once, keyed by runner id, job id, run id, attempt, job name and finish time, so repeated snapshots and restarts add no duplicates. Rows older than `ci_history_days` are dropped, the table is capped at 20,000 rows and pruned at most hourly.
 
-`GET /api/ci/insights?days=14` (1 to 90) returns per day job, pass and fail counts, median and p90 duration (nearest rank, success and failure runs only, at least 3 runs per repo, workflow and job name), the 10 failures that cost the most runner time, and flaky jobs (the same repo, sha and job name with a failure followed by a later success). Days are the server's local dates of the finish time.
+`GET /api/ci/insights?days=14` (1 to 90) returns per day job, pass and fail counts, median and p90 duration (nearest rank, success and failure runs only, at least 3 runs per repo, workflow and job name), the 10 failures that cost the most runner time, and flaky jobs (the same repo, sha and job name with a failure followed by a later success). Days are the server's local dates of the finish time. Set `TZ` in `.env` (for example `TZ=Europe/Berlin`) so days follow your local time. The default is UTC.
 
 ## Development
 
@@ -162,18 +164,18 @@ Local dev: run `uv run python -m dashboard serve --config dashboard.yaml` (API o
 
 ## Resource budget
 
-Measured on a home server (Ubuntu, amd64 laptop, 16 cores, 15.6 GB RAM, Docker). Details in [docs/budget-m4.md](docs/budget-m4.md).
+Measured on a home server (Ubuntu, amd64 laptop, 16 cores, 15.6 GB RAM, Docker). Details in [docs/budget-m5.md](docs/budget-m5.md).
 
-Latest run (milestone 4, custom cards and change timeline live, idle, 30 samples):
+Latest run (milestone 5, CI view live, 30 samples):
 
 | Metric | Target | Measured |
 |---|---|---|
-| Python memory (launcher + API) | under 100 MB | 86.7 MB |
-| Next.js memory | under 200 MB | 80.1 MB |
-| Container CPU (average) | under 1% of one core | 0.77% (0.77% by cgroup integral) |
+| Python memory (launcher + API) | under 100 MB | 72.4 MB |
+| Next.js memory | under 200 MB | 59.5 MB |
+| Container CPU (average) | under 1% of one core | 0.51% (0.76% by cgroup integral) |
 | SQLite after one year | under 1 GB | about 82 MB (estimated in [docs/budget-m2.md](docs/budget-m2.md), may be 1.5 to 2 times that) |
 
-Earlier runs are kept in [docs/budget-m1.md](docs/budget-m1.md), [docs/budget-m2.md](docs/budget-m2.md) and [docs/budget-m3.md](docs/budget-m3.md).
+Earlier runs are kept in [docs/budget-m1.md](docs/budget-m1.md), [docs/budget-m2.md](docs/budget-m2.md) and [docs/budget-m3.md](docs/budget-m3.md) and [docs/budget-m4.md](docs/budget-m4.md).
 
 ## Roadmap
 

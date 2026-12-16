@@ -47,7 +47,7 @@ One self-hosted dashboard for a home server. It shows host metrics with history,
 | Container CPU | under 1% of one core |
 | SQLite size after one year | under 1 GB |
 
-Measured results are in [budget-m1.md](budget-m1.md), [budget-m2.md](budget-m2.md), [budget-m3.md](budget-m3.md) and [budget-m4.md](budget-m4.md).
+Measured results are in [budget-m1.md](budget-m1.md), [budget-m2.md](budget-m2.md), [budget-m3.md](budget-m3.md), [budget-m4.md](budget-m4.md) and [budget-m5.md](budget-m5.md).
 
 ## Customization
 
@@ -68,7 +68,7 @@ Measured results are in [budget-m1.md](budget-m1.md), [budget-m2.md](budget-m2.m
 2. Containers. Done.
 3. Heartbeats, alerts and an off-site watcher (Cloudflare Worker that emails on outages). Done.
 4. Service and backup cards. Done.
-5. CI runner view: runners, recent results and insights from runrack snapshot files written by a host timer. No GitHub calls.
+5. CI runner view: runners, recent results and insights from snapshots written by runrack's long-running service. No GitHub calls. Done.
 6. Docs, plugin guide and built-in login.
 7. Actions.
 

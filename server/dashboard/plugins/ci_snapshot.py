@@ -23,7 +23,7 @@ SHA_CHARS = 64
 URL_CHARS = 300
 RUNNER_STATUSES = ("busy", "idle", "offline", "starting")
 STEP_STATUSES = ("completed", "in_progress", "pending")
-CONCLUSIONS = ("success", "failure", "cancelled")
+CONCLUSIONS = ("success", "failure", "cancelled", "skipped")
 GITHUB_URL = re.compile(r"https://github\.com/[A-Za-z0-9._~:/?#@!$&'()*+,;=%-]*")
 
 logger = logging.getLogger(__name__)
@@ -224,6 +224,7 @@ class CiSnapshotPlugin:
             self._error = type(error).__name__
         else:
             self._error = None
+            self._logged_error = None
             return
         if self._error != self._logged_error:
             logger.warning("ci snapshot unreadable: %s", self._error)

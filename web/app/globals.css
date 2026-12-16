@@ -848,6 +848,7 @@ body {
 }
 
 .ci-conclusion-text[data-conclusion="cancelled"],
+.ci-conclusion-text[data-conclusion="skipped"],
 .ci-conclusion-text[data-conclusion="unknown"] {
   color: var(--dim);
 }

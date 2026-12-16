@@ -2,7 +2,7 @@
 
 Date: 2026-12-15. Host: the same home server as milestone 4 (Ubuntu, amd64 laptop, 16 cores, 15.6 GB RAM, Docker; dashboard container 512 MiB limit, proxy container 32 MiB limit, 5 idle self-hosted runners in Incus containers). Tool: `scripts/measure-budget.sh CONTAINER 5`, run on the server itself this time, one sample every 10 s, 30 samples, no browser tab open. The container CPU was also read as a cgroup integral (`cpu.stat` `usage_usec` delta) over the same window.
 
-Configuration during the run: everything from milestone 4, plus the CI view (`ci_snapshot_file` re-read every 10 s, a fresh snapshot every 10 s from the host timer, insights only on request).
+Configuration during the run: everything from milestone 4, plus the CI view (`ci_snapshot_file` re-read every 10 s, a fresh snapshot every 10 s while the host timer wrote them (the timer was retired afterwards, see below), insights only on request).
 
 ## Results
 
@@ -26,6 +26,16 @@ One `docker stats --no-stream` reading after the run: 0.00% CPU, 7.3 MiB of its 
 
 ## Snapshot writer on the host
 
-The host timer runs `runrack --json --no-api --timeout 8s` every 10 s, outside the container. Six runs in a row, by systemd accounting (`CPUUsageNSec`, `MemoryPeak`): 0.83 to 0.88 s of CPU and about 42 MB peak each, 0.51 to 0.55 s wall time. That is about 8.6% of one core on average.
+The container run above was taken while a systemd timer wrote the snapshots (`runrack --json --no-api --timeout 8s` every 10 s). That version cost about 17% of one core with 5 runners (about 8.6% in the timer, about 8.4% more in the Incus daemon) and was retired. It also could not keep job history, so finished results were nearly always missing.
 
-runrack reads each runner through the Incus daemon, so `incusd` works too: 5.84 s of CPU per minute with the timer, 0.81 s with it stopped, about 8.4% of one core more. Together the writer costs about 17% of one core with 5 runners. It is not part of the container budget.
+The replacement is runrack v0.4.0 as a long-running service: `runrack --json-file <dir>/runrack.json --every 10s --no-api`. CPU from cgroup `usage_usec` over 300 s, percent of one core, one window per variant:
+
+| Window | Service | Incus daemon | Sum |
+|---|---|---|---|
+| Service stopped | 0 | 1.10 | 1.10 |
+| Running, idle | 1.71 | 1.34 | 3.05 |
+| Running, 2 jobs ran | 2.37 | 2.45 | 4.82 |
+
+- runrack adds 1.95% when idle (1.71 + 0.24 over the stopped baseline). The 3.05% sum includes the daemon's own 1.10%.
+- The job window also includes Incus replacing two runner containers, so not all of it is runrack.
+- Peak service memory: 73.9 MB.

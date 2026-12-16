@@ -1,12 +1,12 @@
 import { formatAge } from "@/lib/alerts";
 
-export type CiConclusion = "success" | "failure" | "cancelled" | "unknown";
+export type CiConclusion = "success" | "failure" | "cancelled" | "skipped" | "unknown";
 export type CiRunnerStatus = "busy" | "idle" | "offline" | "starting" | "unknown";
 
 export type CiStep = {
   name: string;
   status: "completed" | "in_progress" | "pending";
-  conclusion: "" | "success" | "failure" | "cancelled";
+  conclusion: "" | "success" | "failure" | "cancelled" | "skipped";
   duration_seconds: number | null;
 };
 
@@ -126,7 +126,7 @@ export function passRateCaption(days: { jobs: number; passed: number; failed: nu
   const decided = days.reduce((sum, day) => sum + day.passed + day.failed, 0);
   const other = days.reduce((sum, day) => sum + day.jobs, 0) - decided;
   const rate = passRate(days);
-  const otherText = other > 0 ? `${other} cancelled or unknown` : "";
+  const otherText = other > 0 ? `${other} cancelled, skipped or unknown` : "";
   if (rate === null) return otherText ? `No passed or failed jobs, ${otherText}` : "No finished jobs yet";
   const caption = `${Math.round(rate * 100)}% of ${decided} decided ${decided === 1 ? "job" : "jobs"}`;
   return otherText ? `${caption}, ${otherText}` : caption;
@@ -135,7 +135,7 @@ export function passRateCaption(days: { jobs: number; passed: number; failed: nu
 export function dayCounts(day: CiDay): string {
   const other = day.jobs - day.passed - day.failed;
   const counts = `${day.jobs} ${day.jobs === 1 ? "job" : "jobs"}, ${day.passed} passed, ${day.failed} failed`;
-  return other > 0 ? `${counts}, ${other} cancelled or unknown` : counts;
+  return other > 0 ? `${counts}, ${other} cancelled, skipped or unknown` : counts;
 }
 
 export function snapshotLine(snapshot: CiSnapshot, nowSeconds: number | null): { tone: "fresh" | "stale" | "error" | "waiting"; text: string } | null {

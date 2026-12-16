@@ -130,6 +130,17 @@ def test_reads_are_throttled_to_every_10_seconds(snapshot_path):
     assert plugin.status(TAKEN_AT + 10)["error"] == "FileNotFoundError"
 
 
+def test_same_error_is_logged_again_after_a_recovery(snapshot_path, caplog):
+    plugin = CiSnapshotPlugin(snapshot_path)
+    with caplog.at_level(logging.WARNING):
+        plugin.status(TAKEN_AT)
+        shutil.copy(FIXTURES / "idle.json", snapshot_path)
+        assert plugin.status(TAKEN_AT + 10)["error"] is None
+        snapshot_path.unlink()
+        plugin.status(TAKEN_AT + 20)
+    assert [record.getMessage() for record in caplog.records] == ["ci snapshot unreadable: FileNotFoundError"] * 2
+
+
 def test_error_is_logged_once_per_distinct_error(snapshot_path, caplog):
     plugin = CiSnapshotPlugin(snapshot_path)
     with caplog.at_level(logging.WARNING):
@@ -141,7 +152,7 @@ def test_error_is_logged_once_per_distinct_error(snapshot_path, caplog):
 def test_hostile_text_is_plain_bounded_and_urls_are_restricted(snapshot_path):
     document = fixture("busy.json")
     job = document["runners"][0]["job"]
-    job["title"] = "<script>alert(1)</script>\x1b[31m‮" + "x" * 5000
+    job["title"] = "<script>alert(1)</script>\x1b[31m\u202e" + "x" * 5000
     job["branch"] = "feat/\n\r\t" + "b" * 5000
     job["name"] = "n" * 5000
     job["steps"][0]["name"] = "\x00bad\x07\u202a\u2066\u2069 step " + "s" * 5000
@@ -210,6 +221,16 @@ def test_result_fields_are_cleaned_and_conclusion_is_normalised(snapshot_path):
     plugin.status(TAKEN_AT)
     first = next(result for result in plugin.take_results(TAKEN_AT) if result["job_id"] == "ci-runner-globex-2-164007")
     assert first["conclusion"] == "unknown" and first["url"] == "" and len(first["title"]) == 200
+
+
+def test_skipped_result_keeps_its_own_conclusion(snapshot_path):
+    document = fixture("busy.json")
+    next(entry for entry in document["recent"] if entry["id"] == "ci-runner-globex-2-164007")["conclusion"] = "skipped"
+    publish(snapshot_path, document)
+    plugin = CiSnapshotPlugin(snapshot_path)
+    plugin.status(TAKEN_AT)
+    skipped = next(result for result in plugin.take_results(TAKEN_AT) if result["job_id"] == "ci-runner-globex-2-164007")
+    assert skipped["conclusion"] == "skipped"
 
 
 def drain_into(plugin, store, now):
@@ -424,6 +445,18 @@ def test_insights_days_are_local_dates_zero_filled_with_counts():
         {"date": "2026-12-14", "jobs": 0, "passed": 0, "failed": 0},
         {"date": "2026-12-15", "jobs": 3, "passed": 1, "failed": 1},
     ]
+
+
+def test_insights_days_follow_the_process_timezone(monkeypatch):
+    monkeypatch.setenv("TZ", "Asia/Jerusalem")
+    time.tzset()
+    try:
+        finished_at = datetime.fromisoformat("2026-12-15T22:30:00+00:00").timestamp()
+        days = compute_insights([result(1, "success", 60, finished_at)], finished_at, 2)["days"]
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert days[-1] == {"date": "2026-12-16", "jobs": 1, "passed": 1, "failed": 0}
 
 
 def test_durations_group_by_repo_workflow_job_need_three_runs_and_skip_cancelled():
