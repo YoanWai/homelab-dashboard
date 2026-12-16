@@ -58,9 +58,12 @@ Measured results are in [budget-m1.md](budget-m1.md), [budget-m2.md](budget-m2.m
 ## Security notes
 
 - The container drops all capabilities and sets `no-new-privileges`.
-- The published port binds to `127.0.0.1`. Put a reverse proxy with authentication in front of it before exposing it.
+- The published port binds to `127.0.0.1`. Set `auth` before exposing it.
 - Host mounts are read-only.
-- A built-in login is planned (milestone 6).
+- Login (milestone 6): one middleware in Python refuses every path that is not on a short open list, so a new route is private by default. It accepts a Cloudflare Access token (RS256 signature, issuer, audience, expiry, email list) or a password session. The password is stored as a scrypt hash in a mounted file, sessions as SHA-256 hashes in SQLite. Every request that changes something must come from the same origin.
+- Next.js overwrites `x-forwarded-host` with the real `Host` before it proxies to Python, so a client cannot fake a guest host through that header.
+- Actions (milestone 7): a second socket proxy, off by default, allows `POST /containers/<listed name>/(start|stop|restart)` and nothing else. The read proxy stays GET-only. Python checks the same list, needs a signed-in user and writes the action to a log before it runs.
+- Exec plugins run inside the container with the rights of the dashboard, get a minimal environment and are killed as a process group on timeout.
 
 ## Roadmap
 
@@ -69,8 +72,8 @@ Measured results are in [budget-m1.md](budget-m1.md), [budget-m2.md](budget-m2.m
 3. Heartbeats, alerts and an off-site watcher (Cloudflare Worker that emails on outages). Done.
 4. Service and backup cards. Done.
 5. CI runner view: runners, recent results and insights from snapshots written by runrack's long-running service. No GitHub calls. Done.
-6. Docs, plugin guide and built-in login.
-7. Actions.
+6. Login, plugin guide, exec plugins and a published image. Done.
+7. Actions for containers and CI runs, with a confirm step and a log. Done.
 
 ## Inspiration
 

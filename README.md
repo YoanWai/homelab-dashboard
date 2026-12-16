@@ -10,6 +10,10 @@ A self-hosted dashboard for a home server. Python (FastAPI) collects host metric
 - Disk read and write rates and host uptime
 - Alerts pushed through ntfy: thresholds, containers that should run, host checks from a JSON file, heartbeats (milestone 3)
 - Off-site outage watch: a Cloudflare Worker that pushes when the dashboard stops pinging it
+- CI runner view with history and insights
+- Login with Cloudflare Access or a password
+- Your own cards and charts from any program that prints JSON
+- Optional actions: start, stop and restart listed containers, re-run and cancel CI runs, with a confirm step and an action log
 - Dark, animated dashboard
 - Crash-safe launcher that supervises the API and the web server
 - One Docker image
@@ -26,8 +30,11 @@ sudo install -d -o 10002 -g 10001 -m 2750 /var/lib/homelab-dashboard/socket
 sudo install -d -g 10001 -m 0750 /etc/homelab-dashboard /var/lib/homelab-dashboard/checks
 sudo install -g 10001 -m 0440 /dev/null /etc/homelab-dashboard/ntfy-topic
 sudo install -g 10001 -m 0440 /dev/null /etc/homelab-dashboard/watch-url
-docker compose up -d --build
+sudo install -d -g 10001 -m 0750 /etc/homelab-dashboard/private /var/lib/homelab-dashboard/plugins
+docker compose up -d
 ```
+
+This pulls `ghcr.io/yoanwai/homelab-dashboard:main` (amd64). Add `--build` to build it from the source instead.
 
 Open http://127.0.0.1:7110.
 
@@ -57,6 +64,9 @@ The disk probe directory must live on the filesystem you want to measure (usuall
 | `flush_seconds` | `10` | How often samples are written |
 | `python_port` | `8001` | Internal API port |
 | `plugins` | `["server"]` | Enabled plugins (`server`, `containers`) |
+| `exec_plugins` | `[]` | Programs that print a JSON card (see the [plugin guide](docs/plugins.md)) |
+| `auth` | unset | Login (see Login), unset means anyone who can reach the port can read the dashboard |
+| `actions` | unset | Container and CI actions (see Actions), needs `auth` |
 | `alerts` | unset | Alert settings (see Alerts), unset turns alerts off |
 | `heartbeats` | `[]` | Heartbeat checks (see Heartbeats) |
 | `checks_file` | unset | JSON file written by a host script, turns on the checks feature |
@@ -73,7 +83,7 @@ Unknown keys are rejected.
 
 ### Secrets and host files
 
-The compose file mounts six host paths read-only. Each has a generic default and can be moved with a variable in `.env`:
+The compose file mounts these host paths read-only. Each has a generic default and can be moved with a variable in `.env`:
 
 | Variable | Default | Mounted at |
 |---|---|---|
@@ -83,8 +93,54 @@ The compose file mounts six host paths read-only. Each has a generic default and
 | `DASHBOARD_CARDS_DIR` | `/var/lib/homelab-dashboard/cards` | `/host-cards` |
 | `DASHBOARD_DESCRIPTIONS_FILE` | `/etc/homelab-dashboard/descriptions.conf` | `/config/descriptions.conf` |
 | `DASHBOARD_CI_DIR` | `/var/lib/homelab-dashboard/ci` | `/host-ci` |
+| `DASHBOARD_PLUGINS_DIR` | `/var/lib/homelab-dashboard/plugins` | `/plugins` |
+| `DASHBOARD_PRIVATE_DIR` | `/etc/homelab-dashboard/private` | `/private` |
 
 The dashboard runs as uid 10001, so give the files group 10001 and mode 0440 (directory 0750). Docker creates a missing path as an empty directory, so create the files before the first `docker compose up`. The topic and the watch URL are secrets: keep them out of the repo and out of `dashboard.yaml`. Then point the settings at the mounts: `alerts.ntfy_topic_file: /secrets/ntfy-topic`, `watch_ping_url_file: /secrets/watch-url`, `checks_file: /host-checks/checks.json`, `cards_dir: /host-cards`, `container_descriptions_file: /config/descriptions.conf`, `ci_snapshot_file: /host-ci/runrack.json`. Docker mounts a single file by inode, so a descriptions file that is replaced (a new file renamed over it, as `install` and many editors do) shows up only after `docker compose restart dashboard`.
+
+### Login
+
+Set `auth` before the dashboard is reachable from outside the machine. Every path then needs a login, except `/api/health` (which says only `ok`), the login itself and `/ping/<token>`.
+
+```yaml
+auth:
+  password_hash_file: /private/password-hash
+  cloudflare_access:
+    team_domain: my-team.cloudflareaccess.com
+    audience: <application audience tag>
+    emails: [me@example.com]
+  guest_hosts: ["127.0.0.1:7110"]
+```
+
+Use one login or both:
+
+- **Password.** Run `docker compose exec dashboard python -m dashboard hash-password`, then put the printed line in `/etc/homelab-dashboard/private/password-hash` (group 10001, mode 0440) and restart. A login lasts 30 days. After 5 wrong passwords in a row each try has to wait, up to 60 seconds. That wait applies to everyone, because the dashboard has no client address it can trust. A new password signs everybody out.
+- **Cloudflare Access.** The dashboard checks the signature, issuer, audience, expiry and email of the token that Access adds to each request, so a request that skips Access is refused. Create the Access application before you add the public hostname.
+
+`guest_hosts` lists `Host` values that may read the dashboard without a login, for example the loopback address. Guests see no ping URLs and cannot use actions. Only list a host when the port is published on `127.0.0.1`, because a client can choose its own `Host` header. Requests that carry proxy headers such as `cf-ray` or `x-real-ip` are never guests.
+
+### Actions
+
+Off by default. Actions need `auth` and a signed-in user. Each one asks for a confirmation and is kept in a log (the last 1,000) with the time, the user and the result.
+
+```yaml
+actions:
+  docker_socket: /actions-proxy/docker.sock
+  containers: [my-app, my-db]
+  github_token_file: /private/github-token
+```
+
+**Containers.** Start, stop and restart work for the names in `containers` only. They go through a second socket proxy that enforces the same list, so add it to `.env` too, separated by `|`, with a dot written as `\\.`:
+
+```sh
+sudo install -d -o 10002 -g 10001 -m 2750 /var/lib/homelab-dashboard/actions-socket
+echo "COMPOSE_PROFILES=actions" >> .env
+echo "DASHBOARD_ACTION_CONTAINERS=my-app|my-db" >> .env
+```
+
+Leave the dashboard, its proxies and your tunnel off the list, otherwise one click can lock you out.
+
+**CI.** With `github_token_file`, failed and cancelled runs get a "Re-run" button and running jobs a "Cancel run" button. Create a fine-grained token with only `Actions: read and write` on the repositories you want. Only runs that the dashboard has seen are accepted.
 
 ### Alerts
 
@@ -117,7 +173,7 @@ heartbeats:
     severity: warning
 ```
 
-Each heartbeat gets a secret ping path, generated on the server. `GET /api/heartbeats/<name>/url` returns it, and the page shows it masked with a copy button. That endpoint hands the full ping token to anyone who can reach the API, so keep the dashboard on a private network or behind an authenticating proxy. A job pings it with `curl -fsS -m 10 http://127.0.0.1:7110/ping/<token>` (GET, POST or HEAD). States: `new` (never pinged), `up`, `late` (past the period, within the grace) and `down` (past period plus grace). `down` fires an alert and the next ping resolves it.
+Each heartbeat gets a secret ping path, generated on the server. `GET /api/heartbeats/<name>/url` returns it, and the page shows it masked with a copy button. With `auth` set, only a signed-in user gets it. Without `auth`, anyone who can reach the API does. A job pings it with `curl -fsS -m 10 http://127.0.0.1:7110/ping/<token>` (GET, POST or HEAD). States: `new` (never pinged), `up`, `late` (past the period, within the grace) and `down` (past period plus grace). `down` fires an alert and the next ping resolves it.
 
 ### Off-site watcher
 
@@ -160,7 +216,7 @@ uv run pytest
 cd web && npm ci && npx vitest run
 ```
 
-Local dev: run `uv run python -m dashboard serve --config dashboard.yaml` (API on 127.0.0.1:8001), then `cd web && npm run dev` (Next.js dev server, proxies `/api` to port 8001).
+Local dev: run `PYTHONPATH=server uv run python -m dashboard serve --config dashboard.yaml` (API on 127.0.0.1:8001), then `cd web && npm run dev` (Next.js dev server, proxies `/api` to port 8001).
 
 ## Resource budget
 

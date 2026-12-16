@@ -24,3 +24,17 @@ heartbeats: []
 
 # watch_ping_url_file: /secrets/watch-url
 # watch_ping_seconds: 60
+
+# auth:
+#   password_hash_file: /private/password-hash
+#   guest_hosts: ["127.0.0.1:7110"]
+
+# exec_plugins:
+#   - name: mail-queue
+#     command: [/plugins/mail-queue.py]
+#     every_seconds: 60
+#     metrics: [waiting]
+
+# actions:
+#   docker_socket: /actions-proxy/docker.sock
+#   containers: [my-app]
