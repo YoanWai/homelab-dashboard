@@ -120,16 +120,16 @@ function RaceClock({ job, snapshot, now }: { job: CiJob; snapshot: CiSnapshot; n
   const share = elapsed === null || !job.expected_seconds ? null : Math.min(1, elapsed / job.expected_seconds);
   return (
     <div className="flex flex-col gap-1.5" data-over={left?.over || undefined}>
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="ci-clock whitespace-nowrap tabular-nums">{elapsed === null ? "Timing" : formatDuration(elapsed)}</span>
-        {job.expected_seconds !== null && <span className="text-right text-xs text-dim tabular-nums">usually {formatDuration(job.expected_seconds)}</span>}
-      </div>
+      <span className="ci-clock whitespace-nowrap tabular-nums">{elapsed === null ? "Timing" : formatDuration(elapsed)}</span>
       {share !== null && (
         <span className="ci-expected" aria-hidden>
           <span style={{ transform: `scaleX(${share})` }} />
         </span>
       )}
-      {left && <span className={`text-xs tabular-nums ${left.over ? "text-ember" : "text-dim"}`}>{left.text}</span>}
+      <span className="flex flex-wrap justify-between gap-x-2 whitespace-nowrap text-xs text-dim tabular-nums">
+        {left && <span className={left.over ? "text-ember" : undefined}>{left.text}</span>}
+        {job.expected_seconds !== null && <span>usually {formatDuration(job.expected_seconds)}</span>}
+      </span>
     </div>
   );
 }
