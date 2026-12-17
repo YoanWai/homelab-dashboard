@@ -10,7 +10,7 @@ export type CiStep = {
   duration_seconds: number | null;
 };
 
-type CiRef = { repo: string; workflow: string; job: string; branch: string; pr: number; title: string; url: string };
+type CiRef = { repo: string; workflow: string; job: string; branch: string; pr: number; actor: string; title: string; url: string };
 
 export type CiJob = CiRef & {
   job_id: string;

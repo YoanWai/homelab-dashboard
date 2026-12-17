@@ -74,6 +74,20 @@ function RefChip({ branch, pr }: { branch: string; pr: number }) {
   );
 }
 
+function Actor({ name }: { name: string }) {
+  if (!name) return null;
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1 text-mist/80" title={`Started by ${name}`}>
+      <svg viewBox="0 0 12 12" className="size-3 shrink-0 text-dim" aria-hidden>
+        <circle cx="6" cy="3.6" r="2.1" fill="none" stroke="currentColor" strokeWidth="1.2" />
+        <path d="M1.8 10.8c.5-2.4 2.1-3.6 4.2-3.6s3.7 1.2 4.2 3.6" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+      </svg>
+      <span className="sr-only">Started by </span>
+      <span className="truncate">{name}</span>
+    </span>
+  );
+}
+
 function StepTrack({ job }: { job: CiJob }) {
   const segments = stepSegments(job);
   const fraction = job.steps_total === 0 ? 0 : Math.min(1, job.steps_done / job.steps_total);
@@ -107,8 +121,8 @@ function RaceClock({ job, snapshot, now }: { job: CiJob; snapshot: CiSnapshot; n
   return (
     <div className="flex flex-col gap-1.5" data-over={left?.over || undefined}>
       <div className="flex items-baseline justify-between gap-3">
-        <span className="ci-clock tabular-nums">{elapsed === null ? "Timing" : formatDuration(elapsed)}</span>
-        {job.expected_seconds !== null && <span className="text-xs text-dim tabular-nums">usually {formatDuration(job.expected_seconds)}</span>}
+        <span className="ci-clock whitespace-nowrap tabular-nums">{elapsed === null ? "Timing" : formatDuration(elapsed)}</span>
+        {job.expected_seconds !== null && <span className="text-right text-xs text-dim tabular-nums">usually {formatDuration(job.expected_seconds)}</span>}
       </div>
       {share !== null && (
         <span className="ci-expected" aria-hidden>
@@ -124,7 +138,7 @@ function LastResult({ result, now }: { result: CiResult; now: number | null }) {
   return (
     <p className="flex min-w-0 items-baseline gap-2 text-xs text-dim">
       <span className="ci-dot shrink-0" data-conclusion={result.conclusion} aria-hidden />
-      <span className="min-w-0 truncate">
+      <span className="min-w-0 truncate" title={result.actor ? `Started by ${result.actor}` : undefined}>
         <span className="ci-conclusion-text" data-conclusion={result.conclusion}>
           {CONCLUSION_LABEL[result.conclusion]}
         </span>{" "}
@@ -163,6 +177,7 @@ function Bay({ runner, snapshot, now, order }: { runner: CiRunner; snapshot: CiS
             <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dim">
               <span className="min-w-0 [overflow-wrap:anywhere]">{job.repo}</span>
               <RefChip branch={job.branch} pr={job.pr} />
+              <Actor name={job.actor} />
             </p>
             {job.title && <p className="line-clamp-2 text-sm text-mist/80 [overflow-wrap:anywhere]">{job.title}</p>}
           </div>
@@ -217,6 +232,7 @@ function TimingTower({ recent, now }: { recent: CiResult[]; now: number | null }
                 <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dim">
                   <span className="min-w-0 max-w-full truncate">{result.repo}</span>
                   <RefChip branch={result.branch} pr={result.pr} />
+                  <Actor name={result.actor} />
                   <CiAction repo={result.repo} request={rerunAction(result)} />
                 </span>
               </span>
@@ -341,6 +357,7 @@ export function CostlyFailures({ insights, now }: { insights: CiInsights; now: n
                 <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dim">
                   <span className="min-w-0 max-w-full truncate">{row.repo}</span>
                   <RefChip branch={row.branch} pr={row.pr} />
+                  <Actor name={row.actor} />
                 </span>
               </span>
               <span className="flex shrink-0 flex-col items-end text-xs tabular-nums">
@@ -380,6 +397,7 @@ export function FlakyJobs({ insights, now }: { insights: CiInsights; now: number
                 <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dim">
                   <span className="min-w-0 max-w-full truncate">{row.repo}</span>
                   <code className="shrink-0">{row.sha.slice(0, 7)}</code>
+                  <Actor name={row.actor} />
                 </span>
               </span>
               <span className="flex shrink-0 flex-col items-end text-xs tabular-nums">

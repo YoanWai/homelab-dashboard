@@ -20,7 +20,7 @@ CI_MAX_ROWS = 20000
 ACTION_MAX_ROWS = 1000
 CI_COLUMNS = (
     "job_id", "runner_key", "run_id", "attempt", "job", "finished_at", "runner_id", "runner", "scope", "conclusion",
-    "duration_seconds", "repo", "workflow", "branch", "pr", "sha", "title", "url",
+    "duration_seconds", "repo", "workflow", "branch", "pr", "sha", "title", "url", "actor",
 )
 ALERT_COLUMNS = "id, key, severity, message, since, resolved_at, sent_fire, sent_resolve, fired_silent"
 
@@ -73,6 +73,7 @@ class Store:
             "job TEXT NOT NULL, finished_at REAL NOT NULL, runner TEXT NOT NULL, scope TEXT NOT NULL, "
             "conclusion TEXT NOT NULL, duration_seconds REAL NOT NULL, repo TEXT NOT NULL, workflow TEXT NOT NULL, "
             "branch TEXT NOT NULL, pr INTEGER NOT NULL, sha TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, "
+            "actor TEXT NOT NULL DEFAULT '', "
             "PRIMARY KEY(job_id, runner_key, run_id, attempt, job, finished_at))"
         )
         self._db.execute("CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY, expires_at REAL NOT NULL)")
@@ -81,6 +82,8 @@ class Store:
             "id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, user TEXT NOT NULL, "
             "action TEXT NOT NULL, target TEXT NOT NULL, result TEXT NOT NULL)"
         )
+        if "actor" not in {row[1] for row in self._db.execute("PRAGMA table_info(ci_results)")}:
+            self._db.execute("ALTER TABLE ci_results ADD COLUMN actor TEXT NOT NULL DEFAULT ''")
         self._db.execute("CREATE INDEX IF NOT EXISTS ci_results_finished_at ON ci_results(finished_at)")
         self._db.execute("CREATE INDEX IF NOT EXISTS container_events_ts ON container_events(ts)")
         self._db.execute("CREATE INDEX IF NOT EXISTS pings_name_ts ON pings(name, ts)")
@@ -187,8 +190,10 @@ class Store:
                     [result for result in fresh if result["conclusion"] != "unknown"],
                 )
                 self._db.executemany(
-                    f"INSERT OR IGNORE INTO ci_results({', '.join(CI_COLUMNS)}) "
-                    f"VALUES ({', '.join(':' + column for column in CI_COLUMNS)})",
+                    f"INSERT INTO ci_results({', '.join(CI_COLUMNS)}) "
+                    f"VALUES ({', '.join(':' + column for column in CI_COLUMNS)}) "
+                    # Rows from before the actor column get their actor while the result is still in the snapshot.
+                    "ON CONFLICT DO UPDATE SET actor = excluded.actor WHERE actor = ''",
                     fresh,
                 )
         self.ci_results_prune(now, keep_seconds)

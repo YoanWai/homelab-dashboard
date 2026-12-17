@@ -26,6 +26,7 @@ const job = (overrides: Partial<CiJob> = {}): CiJob => ({
   workflow: "CI",
   branch: "main",
   pr: 0,
+  actor: "octocat",
   sha: "abc",
   title: "fix: things",
   url: "",

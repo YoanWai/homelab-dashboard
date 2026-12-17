@@ -17,6 +17,7 @@ const result: CiResult = {
   workflow: "CI",
   branch: "b".repeat(100),
   pr: 0,
+  actor: "<b>octocat</b>",
   sha: "abc",
   title: hostile,
   url: "javascript:alert(3)",
@@ -32,6 +33,7 @@ const job: CiJob = {
   workflow: "CI",
   branch: "main",
   pr: 14,
+  actor: "<b>octocat</b>",
   sha: "def",
   title: hostile,
   url: "https://github.com/acme/widgets/actions/runs/2",
@@ -74,7 +76,7 @@ test("renders hostile CI text as plain text and links only to GitHub", () => {
 });
 
 test("renders hostile insight text as plain text and drops non GitHub links", () => {
-  const ref = { repo: hostile, workflow: "<b>wf</b>", job: hostile, branch: hostile, pr: 0, title: hostile, runner: hostile };
+  const ref = { repo: hostile, workflow: "<b>wf</b>", job: hostile, branch: hostile, pr: 0, actor: "octocat", title: hostile, runner: hostile };
   const insights: CiInsights = {
     days: [],
     durations: [{ repo: hostile, workflow: "<b>wf</b>", job: hostile, median_seconds: 60, p90_seconds: 90, runs: 3 }],

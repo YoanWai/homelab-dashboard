@@ -1,6 +1,7 @@
 import asyncio
 import copy
 import json
+import sqlite3
 import logging
 import os
 import shutil
@@ -417,7 +418,7 @@ def at(day, hour=12):
 def result(number, conclusion, seconds, finished_at, repo="acme/widgets", workflow="CI", job="check", sha="", **extra):
     return {
         "runner_id": "runner-1", "runner": "r1", "scope": "acme", "job_id": f"job-{number}", "run_id": number, "attempt": 1,
-        "job": job, "repo": repo, "workflow": workflow, "branch": "main", "pr": 0, "sha": sha, "title": f"change {number}",
+        "job": job, "repo": repo, "workflow": workflow, "branch": "main", "pr": 0, "actor": "octocat", "sha": sha, "title": f"change {number}",
         "url": "", "conclusion": conclusion, "duration_seconds": float(seconds), "finished_at": finished_at, **extra,
     }
 
@@ -574,3 +575,18 @@ def test_scheduler_records_new_results_and_survives_a_broken_snapshot(snapshot_p
 
     asyncio.run(run())
     assert len(store.ci_results_since(0)) == 6
+
+
+def test_an_older_database_gains_the_actor_and_fills_it_from_the_snapshot(tmp_path):
+    path = tmp_path / "d.db"
+    store = Store(path)
+    store.ci_results_add([result(1, "success", 5, TAKEN_AT)], TAKEN_AT, KEEP)
+    store.close()
+    with sqlite3.connect(path) as db:
+        db.execute("ALTER TABLE ci_results DROP COLUMN actor")
+    store = Store(path)
+    assert store.ci_results_since(0)[0]["actor"] == ""
+    store.ci_results_add([result(1, "success", 5, TAKEN_AT)], TAKEN_AT, KEEP)
+    store.ci_results_add([{**result(1, "success", 5, TAKEN_AT), "actor": "other"}], TAKEN_AT, KEEP)
+    assert [row["actor"] for row in store.ci_results_since(0)] == ["octocat"]
+    store.close()

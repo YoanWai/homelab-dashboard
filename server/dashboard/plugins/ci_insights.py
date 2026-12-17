@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 MIN_RUNS_FOR_DURATION = 3
 COSTLY_FAILURES = 10
 MAX_FLAKY = 20
-RESULT_FIELDS = ("repo", "workflow", "job", "branch", "pr", "title", "url", "runner", "finished_at")
+RESULT_FIELDS = ("repo", "workflow", "job", "branch", "pr", "actor", "title", "url", "runner", "finished_at")
 
 
 def window_start(now: float, days: int) -> float:

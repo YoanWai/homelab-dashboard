@@ -78,6 +78,7 @@ def _job_fields(raw: dict) -> dict:
         "repo": _text(raw.get("repo"), NAME_CHARS),
         "workflow": _text(raw.get("workflow"), NAME_CHARS),
         "branch": _text(raw.get("branch"), REF_CHARS),
+        "actor": _text(raw.get("actor"), NAME_CHARS),
         "pr": _count(raw.get("pr")),
         "sha": _text(raw.get("sha"), SHA_CHARS),
         "title": _text(raw.get("title"), TITLE_CHARS),

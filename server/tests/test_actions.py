@@ -22,7 +22,7 @@ GUEST = {"x-forwarded-host": "localhost:1", "origin": "http://localhost:1"}
 RESULT = {
     "job_id": "1", "runner_id": "r", "run_id": 7, "attempt": 1, "job": "t", "finished_at": 0.0, "runner": "r", "scope": "s",
     "conclusion": "failure", "duration_seconds": 1.0, "repo": "acme/app", "workflow": "ci", "branch": "b", "pr": 0, "sha": "",
-    "title": "", "url": "",
+    "title": "", "url": "", "actor": "",
 }
 
 
