@@ -43,7 +43,7 @@ export function ContainerTimeline() {
   if (polled.missing) return null;
   const events = polled.data?.events ?? [];
   return (
-    <section aria-labelledby="container-changes-title" className="panel-card">
+    <section aria-labelledby="container-changes-title" className="panel-card fill-panel flex flex-col">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 pb-4">
         <h2 id="container-changes-title" className="text-lg font-medium text-mist">
           Recent changes
@@ -60,9 +60,9 @@ export function ContainerTimeline() {
       ) : events.length === 0 ? (
         <p className="text-sm text-dim">No container started, stopped or restarted in the last 24 hours.</p>
       ) : (
-        <div className="flex flex-col gap-8">
+        <div className="flex min-h-0 flex-1 flex-col gap-8">
           {now !== null && <DayTrack events={events} now={now} />}
-          <ol className="alert-timeline" tabIndex={0} aria-label="Container changes, newest first">
+          <ol className="alert-timeline" data-fill tabIndex={0} aria-label="Container changes, newest first">
             {events.map((change) => {
               const view = eventView(change);
               return (

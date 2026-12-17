@@ -1,7 +1,8 @@
 "use client";
 
 import { useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import { ActionButton, useActions } from "@/components/actions";
+import { ActionButton, ActionLog, useActions } from "@/components/actions";
+import { ContainerTimeline } from "@/components/container-timeline";
 import { StripChart, type StripLine } from "@/components/strip-chart";
 import { containerActions } from "@/lib/actions";
 import {
@@ -26,6 +27,8 @@ import { formatBytes, formatBytesPerSecond, formatCpuShare } from "@/lib/format"
 import { PALETTE } from "@/lib/palette";
 import { latestValue, type SeriesData } from "@/lib/series";
 
+// The recent changes panel under the first column is about as tall as this many container rows.
+const TIMELINE_ROWS = 4;
 const SPARKLINE_WIDTH = 120;
 const SPARKLINE_HEIGHT = 24;
 const SORT_OPTIONS: { key: SortKey; label: string }[] = [
@@ -341,6 +344,7 @@ export function ContainersSection({
   onToggle: (name: string) => void;
 }) {
   const [sortKey, setSortKey] = useState<SortKey>("cpu");
+  const hasActionLog = useActions().recent.length > 0;
   const groups = groupContainers(snapshot.containers, sortKey, (row, key) => {
     const series = containerSeries(row.name);
     return isRunning(row) ? latestValue(data[key === "cpu" ? series.cpu : series.memory]) : undefined;
@@ -402,8 +406,8 @@ export function ContainersSection({
         </p>
       ) : (
         <div className="container-columns">
-          {splitColumns(groups).map((column, columnIndex) => (
-            <div key={columnIndex} className="flex min-w-0 flex-col gap-6">
+          {splitColumns(groups, hasActionLog ? 0 : TIMELINE_ROWS).map((column, columnIndex) => (
+            <div key={columnIndex} className="panel-column">
               <div data-repeated={columnIndex > 0 || undefined} className="hidden px-2 text-xs text-dim md:grid md:grid-cols-[0.75rem_minmax(0,1.3fr)_minmax(0,2.7fr)_1rem] md:gap-x-3.5" aria-hidden>
                 <span />
                 <span>Name and image</span>
@@ -448,6 +452,7 @@ export function ContainersSection({
                   </div>
                 );
               })}
+              {columnIndex === 0 ? <ContainerTimeline /> : <ActionLog />}
             </div>
           ))}
         </div>

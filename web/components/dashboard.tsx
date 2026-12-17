@@ -3,10 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ActionLog, ActionsProvider } from "@/components/actions";
+import { ActionsProvider } from "@/components/actions";
 import { AlertBadge, AlertsPanel } from "@/components/alerts";
 import { CiBadge, CiSection } from "@/components/ci";
-import { ContainerTimeline } from "@/components/container-timeline";
 import { ContainersSection, containerRowId } from "@/components/containers";
 import { CustomCardsSection } from "@/components/custom-cards";
 import { ChecksCard, HeartbeatsCard } from "@/components/heartbeats";
@@ -111,9 +110,9 @@ function LiveStatus({ connection, lastEventAt }: { connection: ConnectionState; 
       <span className={`live-dot ${isLive ? "text-signal" : "text-ember"}`} aria-hidden>
         <span key={lastEventAt ?? 0} />
       </span>
-      <span className={isLive ? "text-mist" : "text-ember"}>{label}</span>
-      <span className="tabular-nums">
-        {elapsed === null ? "Waiting for the first update" : `Updated ${elapsed} s ago`}
+      <span className="flex min-w-28 flex-col leading-tight">
+        <span className={isLive ? "text-mist" : "text-ember"}>{label}</span>
+        <span className="text-xs tabular-nums">{elapsed === null ? "Waiting for data" : `Updated ${elapsed} s ago`}</span>
       </span>
     </p>
   );
@@ -281,7 +280,7 @@ export function Dashboard({
       <div className="fill-row">
         {!alerts.missing && <AlertsPanel snapshot={alerts.data} error={alerts.error} />}
         {(hasHeartbeats || hasChecks) && (
-          <div className="flex min-w-0 flex-col gap-6 [&>:last-child]:flex-1">
+          <div className="panel-column [&>:last-child]:flex-1">
             {heartbeats.data && hasHeartbeats && <HeartbeatsCard heartbeats={heartbeats.data} error={heartbeats.error} canCopy={canCopyPingUrls} />}
             {checks.data && hasChecks && <ChecksCard snapshot={checks.data} error={checks.error} />}
           </div>
@@ -291,21 +290,15 @@ export function Dashboard({
     services: () => customCards.data && <CustomCardsSection snapshot={customCards.data} error={customCards.error} />,
     containers: () =>
       snapshot && (
-        <div className="flex flex-col gap-8">
-          <ContainersSection
-            snapshot={snapshot}
-            refreshError={refreshError}
-            colors={colors}
-            data={data}
-            windowSeconds={windowSeconds}
-            expanded={expanded}
-            onToggle={toggleContainer}
-          />
-          <div className="fill-row">
-            <ContainerTimeline />
-            <ActionLog />
-          </div>
-        </div>
+        <ContainersSection
+          snapshot={snapshot}
+          refreshError={refreshError}
+          colors={colors}
+          data={data}
+          windowSeconds={windowSeconds}
+          expanded={expanded}
+          onToggle={toggleContainer}
+        />
       ),
     ci: () => ci.data && <CiSection snapshot={ci.data} error={ci.error} />,
     history: () => (
@@ -397,14 +390,14 @@ export function Dashboard({
   return (
     <ActionsProvider snapshot={actions.data} refresh={refreshAfterAction}>
       <div className="mx-auto flex w-full max-w-[100rem] flex-col gap-4 px-4 py-6 sm:px-8">
-        <header className="intro-rise flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
-          <div>
-            <h1 className="text-3xl font-semibold tracking-tight text-mist sm:text-4xl">{host}</h1>
+        <header className="intro-rise flex flex-wrap items-center justify-between gap-x-8 gap-y-2">
+          <div className="page-title">
+            <h1 className="truncate text-3xl font-semibold tracking-tight text-mist">{host}</h1>
             <p className="mt-1 text-sm text-dim">
               {uptime === undefined ? "Your home server, right now" : formatUptime(uptime)}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
             {alerts.data && <AlertBadge snapshot={alerts.data} />}
             {ci.data?.configured && <CiBadge snapshot={ci.data} />}
             <LiveStatus connection={connection} lastEventAt={lastEventAt} />

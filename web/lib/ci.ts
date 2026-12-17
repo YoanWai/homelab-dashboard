@@ -153,3 +153,10 @@ export function snapshotLine(snapshot: CiSnapshot, nowSeconds: number | null): {
 
 export const resultKey = (result: CiResult) =>
   [result.runner_id, result.job_id, result.run_id, result.attempt, result.job, result.finished_at].join("|");
+
+/** The newest results of one runner slot. A slot keeps its name while the runner behind it, and so its id, changes. */
+export function runnerResults(runner: CiRunner, recent: CiResult[], limit: number): CiResult[] {
+  const own = recent.filter((result) => result.runner === runner.name && result.scope === runner.scope);
+  const results = runner.last && !own.some((result) => resultKey(result) === resultKey(runner.last!)) ? [runner.last, ...own] : own;
+  return results.slice(0, limit);
+}

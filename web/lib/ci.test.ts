@@ -9,10 +9,12 @@ import {
   passRateCaption,
   refLabel,
   runnerGroups,
+  runnerResults,
   snapshotLine,
   stepSegments,
   timeLeft,
   type CiJob,
+  type CiResult,
   type CiRunner,
   type CiSnapshot,
 } from "./ci";
@@ -161,4 +163,15 @@ test("the pass rate caption keeps decided and other jobs apart", () => {
 test("per day counts add up to the day's jobs", () => {
   expect(dayCounts({ date: "2026-12-15", jobs: 5, passed: 2, failed: 1 })).toBe("5 jobs, 2 passed, 1 failed, 2 cancelled, skipped or unknown");
   expect(dayCounts({ date: "2026-12-15", jobs: 1, passed: 1, failed: 0 })).toBe("1 job, 1 passed, 0 failed");
+});
+
+test("a runner slot lists its own newest results once, also when its id changed", () => {
+  const result = (job_id: string, name: string, finished_at: number) =>
+    ({ job_id, runner_id: `${name}-${job_id}`, runner: name, scope: "acme", run_id: 1, attempt: 1, job: "t", finished_at }) as CiResult;
+  const recent = [result("3", "a", 30), result("2", "b", 20), result("1", "a", 10)];
+  const slot = { ...runner("a", "acme"), last: result("3", "a", 30) };
+  const ids = (results: CiResult[]) => results.map((item) => item.job_id);
+  expect(ids(runnerResults(slot, recent, 5))).toEqual(["3", "1"]);
+  expect(ids(runnerResults({ ...slot, last: result("4", "a", 40) }, recent, 2))).toEqual(["4", "3"]);
+  expect(runnerResults(runner("c", "acme"), recent, 5)).toEqual([]);
 });

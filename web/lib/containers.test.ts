@@ -238,6 +238,7 @@ test("container groups split into two columns of about equal length, with traili
   expect(sizes([3, 2, 1, 4, 8, 1, 1])).toEqual([4, 3]);
   expect(sizes([3, 2, 1, 4, 1, 10, 1, 1, 1])).toEqual([6, 3]);
   expect(sizes([2, 2])).toEqual([1, 1]);
+  expect(splitColumns([3, 3, 3].map((count, index) => group(String(index), count)), 4).map((column) => column.length)).toEqual([1, 2]);
   expect(sizes([5])).toEqual([1]);
   expect(sizes([])).toEqual([0]);
 });

@@ -15,6 +15,7 @@ import {
   refLabel,
   resultKey,
   runnerGroups,
+  runnerResults,
   snapshotLine,
   stepSegments,
   timeLeft,
@@ -36,6 +37,7 @@ const SNAPSHOT_TONE = { fresh: "text-dim", stale: "stale-badge", error: "text-ro
 const PIT_LIGHTS = 5;
 const SLOWEST_SHOWN = 6;
 const LIST_SHOWN = 5;
+const BAY_RESULTS = 7;
 
 function JobLink({ url, className, children }: { url: string; className?: string; children: ReactNode }) {
   const href = githubHref(url);
@@ -138,6 +140,7 @@ function LastResult({ result, now }: { result: CiResult; now: number | null }) {
 
 function Bay({ runner, snapshot, now, order }: { runner: CiRunner; snapshot: CiSnapshot; now: number | null; order: number }) {
   const job = runner.status === "busy" ? runner.job : null;
+  const results = runnerResults(runner, snapshot.recent, BAY_RESULTS);
   return (
     <li className="ci-bay" data-status={runner.status} data-running={job ? true : undefined} style={{ animationDelay: `${order * 80}ms` }}>
       <div className="ci-lights" aria-hidden>
@@ -170,11 +173,17 @@ function Bay({ runner, snapshot, now, order }: { runner: CiRunner; snapshot: CiS
           </div>
         </div>
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-1 flex-col justify-between gap-3">
           <p className="text-sm text-dim">
             {runner.status === "offline" ? "Not connected to GitHub." : runner.status === "idle" ? "Waiting for a job." : "No job reported."}
           </p>
-          {runner.last && <LastResult result={runner.last} now={now} />}
+          {results.length > 0 && (
+            <div className="flex flex-col gap-2">
+              {results.map((result) => (
+                <LastResult key={resultKey(result)} result={result} now={now} />
+              ))}
+            </div>
+          )}
         </div>
       )}
     </li>
@@ -184,7 +193,7 @@ function Bay({ runner, snapshot, now, order }: { runner: CiRunner; snapshot: CiS
 function TimingTower({ recent, now }: { recent: CiResult[]; now: number | null }) {
   const longest = Math.max(1, ...recent.map((result) => result.duration_seconds));
   return (
-    <section aria-labelledby="ci-recent-title" className="panel-card flex flex-col gap-3">
+    <section aria-labelledby="ci-recent-title" className="panel-card fill-panel flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
         <h3 id="ci-recent-title" className="text-sm font-medium text-mist">
           Recent results
@@ -436,31 +445,31 @@ export function CiSection({ snapshot, error }: { snapshot: CiSnapshot; error: st
           ))}
         </div>
       )}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start">
-        <TimingTower recent={snapshot.recent} now={now} />
-        <section aria-labelledby="ci-insights-title" className="panel-card flex flex-col gap-6">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-            <h3 id="ci-insights-title" className="text-sm font-medium text-mist">
-              {insights.data ? `Last ${insights.data.days.length} days` : "Trends"}
-            </h3>
-            {insights.error && <p className="text-xs text-ember">{insights.error}</p>}
-          </div>
-          {insights.data ? (
-            <>
-              <PassRateBars days={insights.data.days} />
-              <SlowestJobs insights={insights.data} />
-            </>
-          ) : (
-            <p className="text-sm text-dim">{insights.missing ? "Insights are not available on this server." : "Loading insights."}</p>
-          )}
-        </section>
-      </div>
-      {insights.data && (
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-2 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-start">
-          <CostlyFailures insights={insights.data} now={now} />
-          <FlakyJobs insights={insights.data} now={now} />
+      <div className="ci-columns">
+        <div className="panel-column">
+          <TimingTower recent={snapshot.recent} now={now} />
+          {insights.data && <CostlyFailures insights={insights.data} now={now} />}
         </div>
-      )}
+        <div className="panel-column">
+          <section aria-labelledby="ci-insights-title" className="panel-card flex flex-col gap-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+              <h3 id="ci-insights-title" className="text-sm font-medium text-mist">
+                {insights.data ? `Last ${insights.data.days.length} days` : "Trends"}
+              </h3>
+              {insights.error && <p className="text-xs text-ember">{insights.error}</p>}
+            </div>
+            {insights.data ? (
+              <>
+                <PassRateBars days={insights.data.days} />
+                <SlowestJobs insights={insights.data} />
+              </>
+            ) : (
+              <p className="text-sm text-dim">{insights.missing ? "Insights are not available on this server." : "Loading insights."}</p>
+            )}
+          </section>
+          {insights.data && <FlakyJobs insights={insights.data} now={now} />}
+        </div>
+      </div>
     </section>
   );
 }

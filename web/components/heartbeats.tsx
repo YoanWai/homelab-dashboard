@@ -167,7 +167,7 @@ export function ChecksCard({ snapshot, error }: { snapshot: ChecksSnapshot; erro
   const age = snapshot.generated_at === null || now === null ? null : formatAge(now - snapshot.generated_at);
   const failing = checks.filter((check) => !check.ok).length;
   return (
-    <section aria-labelledby="checks-title" className="panel-card">
+    <section aria-labelledby="checks-title" className="panel-card flex flex-col">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 pb-4">
         <h2 id="checks-title" className="text-lg font-medium text-mist">
           Host checks
@@ -191,7 +191,7 @@ export function ChecksCard({ snapshot, error }: { snapshot: ChecksSnapshot; erro
           {checks.map((check) => (
             <li key={check.key} className="check-item" data-failing={!check.ok || undefined}>
               <span
-                className={`state-dot mt-1.5 shrink-0 ${check.ok ? "text-jade" : check.severity === "critical" ? "text-rose" : "text-ember"}`}
+                className={`state-dot shrink-0 ${check.ok ? "text-jade" : check.severity === "critical" ? "text-rose" : "text-ember"}`}
                 data-tone={check.ok ? "running" : "alarm"}
                 aria-hidden
               />

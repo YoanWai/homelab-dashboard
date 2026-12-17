@@ -103,11 +103,11 @@ export function ActionLog() {
   const now = useNowSeconds();
   if (recent.length === 0) return null;
   return (
-    <section aria-labelledby="actions-title" className="panel-card">
+    <section aria-labelledby="actions-title" className="panel-card fill-panel flex flex-col">
       <h2 id="actions-title" className="pb-3 text-lg font-medium text-mist">
         Actions taken
       </h2>
-      <ol className="flex max-h-80 flex-col gap-2 overflow-y-auto" tabIndex={0} aria-label="Actions, newest first">
+      <ol className="flex min-h-0 flex-[1_1_14rem] flex-col gap-2 overflow-y-auto" tabIndex={0} aria-label="Actions, newest first">
         {recent.map((entry) => (
           <li key={entry.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-sm">
             <span className={`state-dot shrink-0 ${actionFailed(entry) ? "text-rose" : "text-jade"}`} data-tone={actionFailed(entry) ? "alarm" : "running"} aria-hidden />
