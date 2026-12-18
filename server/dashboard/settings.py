@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from dashboard.alerts.rules import Severity, ThresholdRule
 
 HEARTBEAT_NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+ENVIRONMENT_NAME = r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$"
 EXEC_NAME = r"^[a-z0-9_-]{1,40}$"
 CONTAINER_NAME = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
 
@@ -89,17 +90,35 @@ class ExecPluginSettings(BaseModel):
     metrics: list[Annotated[str, Field(pattern=EXEC_NAME)]] = Field(default=[], max_length=10)
 
 
+class EnvironmentSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(pattern=ENVIRONMENT_NAME)
+    containers: list[str] = Field(min_length=1)
+
+
 class ActionSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     docker_socket: Path | None = None
     containers: list[Annotated[str, Field(pattern=CONTAINER_NAME)]] = []
+    environments: list[EnvironmentSettings] = []
     github_token_files: dict[str, Path] = {}
 
     @model_validator(mode="after")
     def require_socket_for_containers(self) -> "ActionSettings":
         if self.containers and self.docker_socket is None:
             raise ValueError("actions.containers requires actions.docker_socket")
+        return self
+
+    @model_validator(mode="after")
+    def check_environments(self) -> "ActionSettings":
+        names = [environment.name for environment in self.environments]
+        if len(names) != len(set(names)):
+            raise ValueError("actions.environments names must be unique")
+        unlisted = sorted({name for item in self.environments for name in item.containers} - set(self.containers))
+        if unlisted:
+            raise ValueError(f"actions.environments uses containers missing from actions.containers: {', '.join(unlisted)}")
         return self
 
 

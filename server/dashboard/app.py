@@ -11,7 +11,7 @@ from typing import Annotated
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
-from dashboard.actions import ActionFailed, Actions, CiVerb, ContainerVerb, repo_owner
+from dashboard.actions import ActionFailed, Actions, CiVerb, ContainerVerb, EnvironmentVerb, repo_owner
 from dashboard.alerts.engine import AlertEngine, build_engine
 from dashboard.auth import (
     MAX_PASSWORD_CHARS,
@@ -284,6 +284,10 @@ def create_app(
         allowed = actions is not None and request.state.viewer.signed_in
         return {
             "containers": actions.containers if allowed else [],
+            "environments": [
+                {"name": name, "containers": containers}
+                for name, containers in (actions.environments.items() if allowed else ())
+            ],
             "ci_owners": actions.ci_owners if allowed else [],
             "recent": store.actions_recent(RECENT_ACTIONS) if allowed else [],
         }
@@ -299,11 +303,24 @@ def create_app(
     def container_action(name: str, verb: ContainerVerb, viewer: Annotated[Viewer, Depends(signed_in)]) -> dict[str, bool]:
         if actions is None or name not in actions.containers:
             raise HTTPException(status_code=403, detail="this container is not on the actions list")
-        done = perform(lambda: actions.container(viewer.name, name, verb))
+        try:
+            return perform(lambda: actions.container(viewer.name, name, verb))
+        finally:
+            refresh_containers()
+
+    @app.post("/api/environments/{name}/{verb}")
+    def environment_action(name: str, verb: EnvironmentVerb, viewer: Annotated[Viewer, Depends(signed_in)]) -> dict[str, bool]:
+        if actions is None or name not in actions.environments:
+            raise HTTPException(status_code=404, detail="unknown environment")
+        try:
+            return perform(lambda: actions.environment(viewer.name, name, verb))
+        finally:
+            refresh_containers()
+
+    def refresh_containers() -> None:
         for plugin in plugins:
             if plugin.name == "containers":
                 plugin.collect(time.time())
-        return done
 
     @app.post("/api/ci/runs/{run_id}/{verb}")
     def ci_action(

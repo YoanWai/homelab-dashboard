@@ -1,14 +1,16 @@
 "use client";
 
 import { createContext, useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { actionFailed, type ActionRequest, type ActionsSnapshot } from "@/lib/actions";
+import { actionFailed, environmentAction, type ActionRequest, type ActionsSnapshot } from "@/lib/actions";
 import { formatAge } from "@/lib/alerts";
+import { isRunning, type ContainersSnapshot } from "@/lib/containers";
+import { formatBytes } from "@/lib/format";
 import { apiFetch } from "@/lib/session";
 import { useNowSeconds } from "@/lib/use-live-series";
 
 type ActionsState = { snapshot: ActionsSnapshot; ask: (request: ActionRequest) => void };
 
-const NO_ACTIONS: ActionsSnapshot = { containers: [], ci_owners: [], recent: [] };
+const NO_ACTIONS: ActionsSnapshot = { containers: [], environments: [], ci_owners: [], recent: [] };
 const ActionsContext = createContext<ActionsState>({ snapshot: NO_ACTIONS, ask: () => {} });
 
 export const useActions = () => useContext(ActionsContext).snapshot;
@@ -95,6 +97,38 @@ export function ActionButton({ request }: { request: ActionRequest }) {
     <button type="button" className="action-button" data-danger={request.danger || undefined} onClick={() => ask(request)}>
       {request.label}
     </button>
+  );
+}
+
+export function EnvironmentSwitches({ snapshot }: { snapshot: ContainersSnapshot | null }) {
+  const { ask } = useContext(ActionsContext);
+  const { environments } = useActions();
+  if (environments.length === 0 || !snapshot?.available) return null;
+  return (
+    <section aria-label="Environments" className="environments">
+      {environments.map((environment) => {
+        const up = snapshot.containers.filter((row) => environment.containers.includes(row.name) && isRunning(row));
+        const memory = up.reduce((sum, row) => sum + (row.memory_bytes ?? 0), 0);
+        return (
+          <button
+            key={environment.name}
+            type="button"
+            role="switch"
+            aria-checked={up.length > 0}
+            className="environment"
+            onClick={() => ask(environmentAction(environment, up.length))}
+          >
+            <span className="flex min-w-0 flex-1 flex-col text-left">
+              <span className="truncate text-sm font-medium text-mist">{environment.name}</span>
+              <span className="truncate text-xs text-dim tabular-nums">
+                {up.length === 0 ? "Off" : `${up.length} of ${environment.containers.length} up, ${formatBytes(memory)}`}
+              </span>
+            </span>
+            <span className="environment-track" aria-hidden />
+          </button>
+        );
+      })}
+    </section>
   );
 }
 

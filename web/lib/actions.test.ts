@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { canRunCi, cancelAction, containerActions, rerunAction } from "./actions";
+import { canRunCi, cancelAction, containerActions, environmentAction, rerunAction } from "./actions";
 
 test("a running container can be restarted or stopped, a stopped one started", () => {
   expect(containerActions("web-1", true).map((action) => action.path)).toEqual([
@@ -22,4 +22,10 @@ test("only failed and cancelled runs offer a re-run", () => {
 test("CI actions show only for owners with a token", () => {
   expect(canRunCi(["acme"], "Acme/app")).toBe(true);
   expect(canRunCi(["acme"], "other/app")).toBe(false);
+});
+
+test("an environment with anything running is stopped, an off one is started", () => {
+  const shop = { name: "Web shop", containers: ["db", "web"] };
+  expect(environmentAction(shop, 1)).toMatchObject({ path: "/api/environments/Web%20shop/stop", danger: true });
+  expect(environmentAction(shop, 0)).toMatchObject({ path: "/api/environments/Web%20shop/start", danger: false });
 });

@@ -141,6 +141,15 @@ echo "DASHBOARD_ACTION_CONTAINERS=my-app|my-db" >> .env
 
 Leave the dashboard, its proxies and your tunnel off the list, otherwise one click can lock you out.
 
+**Environments.** Group listed containers to get one switch per group on the Overview page. Starts follow the listed order, so put databases first:
+
+```yaml
+actions:
+  environments:
+    - name: My app
+      containers: [my-db, my-app]
+```
+
 **CI.** With `github_token_files`, failed and cancelled runs get a "Re-run" button and running jobs a "Cancel run" button. A fine-grained token belongs to one user or organization, so the setting maps each owner to its token file. Give each token only `Actions: read and write` on the repositories you want. Only runs that the dashboard has seen are accepted.
 
 ### Alerts

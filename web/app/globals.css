@@ -580,6 +580,60 @@ body {
   background: color-mix(in srgb, currentColor 12%, var(--deep));
 }
 
+.environments {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+  gap: 0.625rem;
+}
+
+.environment {
+  --tint: var(--dim);
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid color-mix(in srgb, var(--tint) 45%, var(--line));
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--tint) 8%, var(--deep));
+  transition: border-color 200ms, background-color 200ms;
+}
+
+.environment[aria-checked="true"] {
+  --tint: var(--jade);
+}
+
+.environment:hover {
+  border-color: var(--tint);
+}
+
+.environment-track {
+  position: relative;
+  flex-shrink: 0;
+  width: 2.25rem;
+  height: 1.25rem;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--tint) 40%, transparent);
+}
+
+.environment-track::after {
+  content: "";
+  position: absolute;
+  top: 0.1875rem;
+  left: 0.1875rem;
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 9999px;
+  background: var(--mist);
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.environment[aria-checked="true"] .environment-track::after {
+  transform: translateX(1rem);
+  background: var(--jade);
+  box-shadow: 0 0 10px var(--jade);
+}
+
 .action-button {
   --tint: var(--signal);
   padding: 0.35rem 0.9rem;

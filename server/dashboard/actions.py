@@ -5,6 +5,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
@@ -14,6 +15,7 @@ from dashboard.settings import ActionSettings
 from dashboard.storage import Store
 
 ContainerVerb = Literal["start", "stop", "restart"]
+EnvironmentVerb = Literal["start", "stop"]
 CiVerb = Literal["rerun", "rerun-failed", "cancel"]
 STOP_GRACE_SECONDS = 10
 DOCKER_TIMEOUT_SECONDS = 25
@@ -35,6 +37,7 @@ class ActionFailed(Exception):
 class Actions:
     def __init__(self, settings: ActionSettings, store: Store):
         self.containers = settings.containers
+        self.environments = {environment.name: environment.containers for environment in settings.environments}
         self._socket = settings.docker_socket
         self._token_files = {owner.lower(): path for owner, path in settings.github_token_files.items()}
         self._store = store
@@ -45,6 +48,23 @@ class Actions:
 
     def container(self, user: str, name: str, verb: ContainerVerb) -> None:
         self._audited(user, verb, name, lambda: _docker_post(self._socket, name, verb))
+
+    def environment(self, user: str, name: str, verb: EnvironmentVerb) -> None:
+        self._audited(user, f"{verb} environment", name, lambda: self._switch(self.environments[name], verb))
+
+    def _switch(self, containers: list[str], verb: EnvironmentVerb) -> None:
+        def switch_one(container: str) -> str | None:
+            try:
+                _docker_post(self._socket, container, verb)
+            except ActionFailed as error:
+                return f"{container}: {error}"
+            return None
+
+        # Stops run together, each can take the whole grace period. Starts follow the listed order, databases first.
+        with ThreadPoolExecutor(len(containers) if verb == "stop" else 1) as pool:
+            problems = list(filter(None, pool.map(switch_one, containers)))
+        if problems:
+            raise ActionFailed("; ".join(problems))
 
     def ci_run(self, user: str, repo: str, run_id: int, verb: CiVerb) -> None:
         token_file = self._token_files[repo_owner(repo)]

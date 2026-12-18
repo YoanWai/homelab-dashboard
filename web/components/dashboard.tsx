@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ActionsProvider } from "@/components/actions";
+import { ActionsProvider, EnvironmentSwitches } from "@/components/actions";
 import { AlertBadge, AlertsPanel } from "@/components/alerts";
 import { CiBadge, CiSection } from "@/components/ci";
 import { ContainersSection, containerRowId } from "@/components/containers";
@@ -272,6 +272,7 @@ export function Dashboard({
               swap: latest(SERIES.swap),
             }}
           />
+          <EnvironmentSwitches snapshot={snapshot} />
           <OverviewTiles alerts={alerts.data} checks={checks.data} cards={customCards.data} containers={snapshot} ci={ci.data} />
         </div>
       </section>

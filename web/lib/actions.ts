@@ -4,7 +4,9 @@ export type ContainerVerb = "start" | "stop" | "restart";
 
 export type ActionEntry = { id: number; ts: number; user: string; action: string; target: string; result: string };
 
-export type ActionsSnapshot = { containers: string[]; ci_owners: string[]; recent: ActionEntry[] };
+export type Environment = { name: string; containers: string[] };
+
+export type ActionsSnapshot = { containers: string[]; environments: Environment[]; ci_owners: string[]; recent: ActionEntry[] };
 
 export type ActionRequest = { path: string; body?: Record<string, string>; label: string; question: string; warning: string; danger?: boolean };
 
@@ -21,6 +23,18 @@ export function containerActions(name: string, running: boolean): ActionRequest[
     request("restart", "Restart", "It is unavailable until it is running again."),
     request("stop", "Stop", "It stays off until someone starts it again.", true),
   ];
+}
+
+export function environmentAction({ name, containers }: Environment, running: number): ActionRequest {
+  const verb = running > 0 ? "stop" : "start";
+  const label = running > 0 ? "Stop" : "Start";
+  return {
+    path: `/api/environments/${encodeURIComponent(name)}/${verb}`,
+    label,
+    question: `${label} ${name}?`,
+    warning: `${running > 0 ? "Stops" : "Starts"} ${containers.join(", ")}. ${running > 0 ? "They stay off, also after a reboot, until you turn this on again." : "It can take a minute until everything answers."}`,
+    danger: running > 0,
+  };
 }
 
 export function rerunAction(result: { repo: string; run_id: number; workflow: string; conclusion: CiConclusion }): ActionRequest | null {

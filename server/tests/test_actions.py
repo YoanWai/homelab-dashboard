@@ -84,7 +84,7 @@ def client(tmp_path, docker, containers):
         host="h",
         db_path=tmp_path / "d.db",
         auth=AuthSettings(password_hash_file=tmp_path / "hash", guest_hosts=["localhost:1"]),
-        actions=ActionSettings(docker_socket=docker.path, containers=["web-1"], github_token_files={"Acme": tmp_path / "token"}),
+        actions=ActionSettings(docker_socket=docker.path, containers=["web-1", "web-2"], environments=[{"name": "Web shop", "containers": ["web-2", "web-1"]}], github_token_files={"Acme": tmp_path / "token"}),
     )
     with TestClient(create_app(settings, [containers], store)) as client:
         token = client.post("/api/login", json={"password": "a long password"}, headers=SITE).cookies[SESSION_COOKIE]
@@ -103,7 +103,7 @@ def test_listed_container_is_restarted_and_logged(client, docker):
     assert client.post("/api/containers/web-1/restart", headers=client.signed_in).json() == {"ok": True}
     assert docker.seen == ["/containers/web-1/restart?t=10"]
     status = client.get("/api/actions", headers=client.signed_in).json()
-    assert status["containers"] == ["web-1"] and status["ci_owners"] == ["acme"]
+    assert status["containers"] == ["web-1", "web-2"] and status["ci_owners"] == ["acme"]
     entry = status["recent"][0]
     assert (entry["user"], entry["action"], entry["target"], entry["result"]) == ("owner", "restart", "web-1", "ok")
 
@@ -126,7 +126,7 @@ def test_guests_and_other_sites_cannot_act(client, docker):
     assert client.post("/api/containers/web-1/stop", headers=SITE).status_code == 401
     assert client.post("/api/containers/web-1/stop", headers={**client.signed_in, "origin": "https://evil.example"}).status_code == 403
     assert docker.seen == []
-    assert client.get("/api/actions", headers=GUEST).json() == {"containers": [], "ci_owners": [], "recent": []}
+    assert client.get("/api/actions", headers=GUEST).json() == {"containers": [], "environments": [], "ci_owners": [], "recent": []}
 
 
 def test_ci_rerun_calls_github_for_known_runs_only(client, monkeypatch):
@@ -163,3 +163,37 @@ def test_actions_need_a_login(tmp_path):
         Settings(host="h", db_path=tmp_path / "d", actions=ActionSettings())
     with pytest.raises(ValidationError):
         ActionSettings(containers=["a"])
+
+
+def test_an_environment_stops_and_starts_as_one_action(client, docker, containers):
+    before = containers.collected
+    assert client.post("/api/environments/Web%20shop/stop", headers=client.signed_in).json() == {"ok": True}
+    assert sorted(docker.seen) == ["/containers/web-1/stop?t=10", "/containers/web-2/stop?t=10"]
+    docker.seen.clear()
+    assert client.post("/api/environments/Web%20shop/start", headers=client.signed_in).status_code == 200
+    assert docker.seen == ["/containers/web-2/start", "/containers/web-1/start"]
+    assert containers.collected == before + 2
+    status = client.get("/api/actions", headers=client.signed_in).json()
+    assert status["environments"] == [{"name": "Web shop", "containers": ["web-2", "web-1"]}]
+    assert [(entry["action"], entry["target"], entry["result"]) for entry in status["recent"]] == [
+        ("start environment", "Web shop", "ok"), ("stop environment", "Web shop", "ok"),
+    ]
+
+
+def test_one_failing_container_does_not_keep_the_others_from_switching(client, docker):
+    docker.status, docker.body = 500, b'{"message": "busy"}'
+    response = client.post("/api/environments/Web%20shop/start", headers=client.signed_in)
+    assert response.status_code == 502
+    assert "web-1: Docker answered 500: busy" in response.json()["detail"] and len(docker.seen) == 2
+
+
+def test_environments_need_a_login_and_a_known_name(client, docker):
+    assert client.post("/api/environments/Web%20shop/stop", headers=GUEST).status_code == 403
+    assert client.post("/api/environments/Other/stop", headers=client.signed_in).status_code == 404
+    assert client.post("/api/environments/Web%20shop/restart", headers=client.signed_in).status_code == 422
+    assert docker.seen == []
+
+
+def test_environments_may_only_use_listed_containers():
+    with pytest.raises(ValidationError, match="db-1"):
+        ActionSettings(docker_socket="/s", containers=["a"], environments=[{"name": "x", "containers": ["a", "db-1"]}])
