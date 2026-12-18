@@ -118,7 +118,7 @@ export function useContainers(initial: ContainersSnapshot | null) {
   const [snapshot, setSnapshot] = useState(initial);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const enabled = initial !== null;
-  const refreshRef = useRef(() => {});
+  const refreshRef = useRef<() => Promise<void>>(async () => {});
   const refreshNow = useCallback(() => refreshRef.current(), []);
 
   useEffect(() => {
@@ -141,7 +141,7 @@ export function useContainers(initial: ContainersSnapshot | null) {
         inFlight = false;
       }
     };
-    refreshRef.current = () => void refresh();
+    refreshRef.current = refresh;
     const stop = onWhileVisible(() => void refresh(), CONTAINERS_POLL_MILLISECONDS);
     return () => {
       controller.abort();
@@ -152,7 +152,7 @@ export function useContainers(initial: ContainersSnapshot | null) {
   return { snapshot, refreshError, refresh: refreshNow };
 }
 
-export type Polled<T> = { data: T | null; error: string | null; missing: boolean; refresh: () => void };
+export type Polled<T> = { data: T | null; error: string | null; missing: boolean; refresh: () => Promise<void> };
 
 function onWhileVisible(task: () => void, intervalMs: number) {
   let timer = 0;
@@ -178,7 +178,7 @@ function onWhileVisible(task: () => void, intervalMs: number) {
 
 export function usePolled<T>(path: string, intervalMs: number, failureMessage: string): Polled<T> {
   const [state, setState] = useState<Omit<Polled<T>, "refresh">>({ data: null, error: null, missing: false });
-  const refreshRef = useRef(() => {});
+  const refreshRef = useRef<() => Promise<void>>(async () => {});
   const refreshNow = useCallback(() => refreshRef.current(), []);
 
   useEffect(() => {
@@ -204,7 +204,7 @@ export function usePolled<T>(path: string, intervalMs: number, failureMessage: s
         inFlight = false;
       }
     };
-    refreshRef.current = () => void refresh();
+    refreshRef.current = refresh;
     const stop = onWhileVisible(() => void refresh(), intervalMs);
     return () => {
       controller.abort();

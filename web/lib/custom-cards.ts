@@ -1,6 +1,6 @@
 import { formatAge } from "./alerts";
 
-export type CardStatus = "ok" | "warning" | "critical" | "unknown";
+export type CardStatus = "ok" | "warning" | "critical" | "unknown" | "off";
 
 export type CustomCardItem = { name: string; status: CardStatus; detail: string; description: string };
 
@@ -17,7 +17,7 @@ export type CardFileError = { file: string; error: string };
 
 export type CustomCardsSnapshot = { configured: boolean; cards: CustomCard[]; errors: CardFileError[] };
 
-const PROBLEMS_FIRST: CardStatus[] = ["critical", "warning", "unknown", "ok"];
+const PROBLEMS_FIRST: CardStatus[] = ["critical", "warning", "unknown", "ok", "off"];
 
 export function cardHeadline(items: CustomCardItem[]): string {
   if (items.length === 0) return "No items";

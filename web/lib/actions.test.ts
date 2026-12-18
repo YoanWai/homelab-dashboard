@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { canRunCi, cancelAction, containerActions, environmentAction, rerunAction } from "./actions";
+import { canRunCi, cancelAction, containerActions, environmentPath, rerunAction } from "./actions";
 
 test("a running container can be restarted or stopped, a stopped one started", () => {
   expect(containerActions("web-1", true).map((action) => action.path)).toEqual([
@@ -24,8 +24,7 @@ test("CI actions show only for owners with a token", () => {
   expect(canRunCi(["acme"], "other/app")).toBe(false);
 });
 
-test("an environment with anything running is stopped, an off one is started", () => {
-  const shop = { name: "Web shop", containers: ["db", "web"] };
-  expect(environmentAction(shop, 1)).toMatchObject({ path: "/api/environments/Web%20shop/stop", danger: true });
-  expect(environmentAction(shop, 0)).toMatchObject({ path: "/api/environments/Web%20shop/start", danger: false });
+test("environment names are escaped in the address", () => {
+  expect(environmentPath("Web shop", true)).toBe("/api/environments/Web%20shop/start");
+  expect(environmentPath("Web shop", false)).toBe("/api/environments/Web%20shop/stop");
 });

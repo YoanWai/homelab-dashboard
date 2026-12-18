@@ -604,6 +604,20 @@ body {
   --tint: var(--jade);
 }
 
+.environment[data-busy] {
+  cursor: progress;
+}
+
+.environment[data-busy] .environment-track {
+  animation: environment-busy 900ms ease-in-out infinite alternate;
+}
+
+@keyframes environment-busy {
+  to {
+    opacity: 0.35;
+  }
+}
+
 .environment:hover {
   border-color: var(--tint);
 }

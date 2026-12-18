@@ -1,23 +1,23 @@
 "use client";
 
 import { createContext, useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { actionFailed, environmentAction, type ActionRequest, type ActionsSnapshot } from "@/lib/actions";
+import { actionFailed, environmentPath, type ActionRequest, type ActionsSnapshot, type Environment } from "@/lib/actions";
 import { formatAge } from "@/lib/alerts";
-import { isRunning, type ContainersSnapshot } from "@/lib/containers";
+import { isRunning, type ContainerRow, type ContainersSnapshot } from "@/lib/containers";
 import { formatBytes } from "@/lib/format";
 import { apiFetch } from "@/lib/session";
 import { useNowSeconds } from "@/lib/use-live-series";
 
-type ActionsState = { snapshot: ActionsSnapshot; ask: (request: ActionRequest) => void };
+type ActionsState = { snapshot: ActionsSnapshot; ask: (request: ActionRequest) => void; refresh: () => Promise<unknown> };
 
 const NO_ACTIONS: ActionsSnapshot = { containers: [], environments: [], ci_owners: [], recent: [] };
-const ActionsContext = createContext<ActionsState>({ snapshot: NO_ACTIONS, ask: () => {} });
+const ActionsContext = createContext<ActionsState>({ snapshot: NO_ACTIONS, ask: () => {}, refresh: async () => {} });
 
 export const useActions = () => useContext(ActionsContext).snapshot;
 
 type Progress = { state: "idle" | "running" | "done" } | { state: "failed"; message: string };
 
-export function ActionsProvider({ snapshot, refresh, children }: { snapshot: ActionsSnapshot | null; refresh: () => void; children: ReactNode }) {
+export function ActionsProvider({ snapshot, refresh, children }: { snapshot: ActionsSnapshot | null; refresh: () => Promise<unknown>; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [request, setRequest] = useState<ActionRequest | null>(null);
   const [progress, setProgress] = useState<Progress>({ state: "idle" });
@@ -29,25 +29,20 @@ export function ActionsProvider({ snapshot, refresh, children }: { snapshot: Act
     setProgress({ state: "idle" });
     dialog.current?.showModal();
   }, []);
-  const context = useMemo(() => ({ snapshot: snapshot ?? NO_ACTIONS, ask }), [snapshot, ask]);
+  const context = useMemo(() => ({ snapshot: snapshot ?? NO_ACTIONS, ask, refresh }), [snapshot, ask, refresh]);
 
   const run = async () => {
     if (!request) return;
     setProgress({ state: "running" });
     try {
-      const response = await apiFetch(request.path, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(request.body ?? {}),
-      });
-      if (!response.ok) throw new Error(await failureText(response));
+      await post(request.path, request.body);
       setProgress({ state: "done" });
       dialog.current?.close();
     } catch (error) {
       console.error(`${request.path} failed`, error);
       setProgress({ state: "failed", message: error instanceof Error ? error.message : "The request failed" });
     }
-    refresh();
+    void refresh();
   };
 
   return (
@@ -86,6 +81,15 @@ export function ActionsProvider({ snapshot, refresh, children }: { snapshot: Act
   );
 }
 
+async function post(path: string, body: Record<string, string> = {}): Promise<void> {
+  const response = await apiFetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(await failureText(response));
+}
+
 async function failureText(response: Response): Promise<string> {
   const body: { detail?: unknown } | null = await response.json().catch(() => null);
   return typeof body?.detail === "string" ? body.detail : `The server answered ${response.status}`;
@@ -100,34 +104,52 @@ export function ActionButton({ request }: { request: ActionRequest }) {
   );
 }
 
+function EnvironmentSwitch({ environment, rows }: { environment: Environment; rows: ContainerRow[] }) {
+  const { refresh } = useContext(ActionsContext);
+  const [target, setTarget] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const up = rows.filter((row) => environment.containers.includes(row.name) && isRunning(row));
+  const memory = up.reduce((sum, row) => sum + (row.memory_bytes ?? 0), 0);
+  const busy = target !== null;
+  const isOn = target ?? up.length > 0;
+
+  const toggle = async () => {
+    if (busy) return;
+    setTarget(!isOn);
+    setError(null);
+    try {
+      await post(environmentPath(environment.name, !isOn));
+    } catch (failure) {
+      console.error(`switching ${environment.name} failed`, failure);
+      setError(failure instanceof Error ? failure.message : "The request failed");
+    }
+    await refresh();
+    setTarget(null);
+  };
+
+  return (
+    <button type="button" role="switch" aria-checked={isOn} aria-disabled={busy} data-busy={busy || undefined} className="environment" onClick={toggle} title={error ?? environment.containers.join(", ")}>
+      <span className="flex min-w-0 flex-1 flex-col text-left">
+        <span className="truncate text-sm font-medium text-mist">{environment.name}</span>
+        <span className={`truncate text-xs tabular-nums ${error ? "text-ember" : "text-dim"}`} role="status">
+          {busy
+            ? target ? "Starting" : "Stopping"
+            : (error ?? (up.length === 0 ? "Off" : `${up.length} of ${environment.containers.length} up, ${formatBytes(memory)}`))}
+        </span>
+      </span>
+      <span className="environment-track" aria-hidden />
+    </button>
+  );
+}
+
 export function EnvironmentSwitches({ snapshot }: { snapshot: ContainersSnapshot | null }) {
-  const { ask } = useContext(ActionsContext);
   const { environments } = useActions();
   if (environments.length === 0 || !snapshot?.available) return null;
   return (
     <section aria-label="Environments" className="environments">
-      {environments.map((environment) => {
-        const up = snapshot.containers.filter((row) => environment.containers.includes(row.name) && isRunning(row));
-        const memory = up.reduce((sum, row) => sum + (row.memory_bytes ?? 0), 0);
-        return (
-          <button
-            key={environment.name}
-            type="button"
-            role="switch"
-            aria-checked={up.length > 0}
-            className="environment"
-            onClick={() => ask(environmentAction(environment, up.length))}
-          >
-            <span className="flex min-w-0 flex-1 flex-col text-left">
-              <span className="truncate text-sm font-medium text-mist">{environment.name}</span>
-              <span className="truncate text-xs text-dim tabular-nums">
-                {up.length === 0 ? "Off" : `${up.length} of ${environment.containers.length} up, ${formatBytes(memory)}`}
-              </span>
-            </span>
-            <span className="environment-track" aria-hidden />
-          </button>
-        );
-      })}
+      {environments.map((environment) => (
+        <EnvironmentSwitch key={environment.name} environment={environment} rows={snapshot.containers} />
+      ))}
     </section>
   );
 }

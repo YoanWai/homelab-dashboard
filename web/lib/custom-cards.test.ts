@@ -44,3 +44,10 @@ test("hostile text passes through untouched for React to render as text", () => 
   expect(cardHeadline([hostile])).toBe("All 1 ok");
   expect(cardErrorText({ file: "<b>x</b>.json", error: "JSONDecodeError" })).toBe("<b>x</b>.json skipped (JSONDecodeError)");
 });
+
+test("something turned off on purpose is counted but is not a problem", () => {
+  const items = (["ok", "off", "off"] as const).map((status) => ({ name: status, status, detail: "", description: "" }));
+  expect(worstStatus(items)).toBe("ok");
+  expect(cardHeadline(items)).toBe("1 ok, 2 off");
+  expect(worstStatus(items.slice(1))).toBe("off");
+});

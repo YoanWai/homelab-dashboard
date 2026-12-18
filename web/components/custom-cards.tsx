@@ -13,8 +13,8 @@ import {
 import type { StateTone } from "@/lib/containers";
 import { useNowSeconds } from "@/lib/use-live-series";
 
-const STATUS_TEXT: Record<CardStatus, string> = { ok: "text-jade", warning: "text-ember", critical: "text-rose", unknown: "text-dim" };
-const STATUS_DOT: Record<CardStatus, StateTone> = { ok: "running", warning: "warning", critical: "alarm", unknown: "stopped" };
+const STATUS_TEXT: Record<CardStatus, string> = { ok: "text-jade", warning: "text-ember", critical: "text-rose", unknown: "text-dim", off: "text-dim" };
+const STATUS_DOT: Record<CardStatus, StateTone> = { ok: "running", warning: "warning", critical: "alarm", unknown: "stopped", off: "stopped" };
 const SHORT_CARD_ITEMS = 6;
 
 function CardPanel({ card, now, order }: { card: CustomCard; now: number | null; order: number }) {

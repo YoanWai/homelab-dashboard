@@ -190,8 +190,7 @@ export function Dashboard({
     }
   }
   const refreshAfterAction = useCallback(() => {
-    refreshActions();
-    refreshContainers();
+    return Promise.all([refreshActions(), refreshContainers()]);
   }, [refreshActions, refreshContainers]);
   const latest = (name: string) => latestValue(data[name]);
   const uptime = latest(SERIES.uptime);

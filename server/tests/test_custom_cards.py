@@ -300,3 +300,8 @@ def test_directory_scan_failure_keeps_old_cards_and_reports_dot(tmp_path):
     result = plugin.status(NOW + 16)
     assert [c["file"] for c in result["cards"]] == ["a.json"]
     assert result["errors"] == [{"file": ".", "error": "FileNotFoundError"}]
+
+
+def test_an_item_can_be_off_on_purpose(plugin, tmp_path):
+    write(tmp_path, "a.json", card([{"name": "editor", "status": "off", "detail": "Off"}]))
+    assert plugin.status(NOW)["cards"][0]["items"][0]["status"] == "off"
