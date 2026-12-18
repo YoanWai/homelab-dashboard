@@ -7,6 +7,7 @@ from dashboard.points import Point
 
 RESOLUTIONS = (60, 600, 3600)
 KEEP = {60: 86400, 600: 2592000, 3600: 31536000}
+QUERY_MAX_SPAN = {60: 86400, 600: 7 * 86400}
 ROLLUPS = ((60, 600), (600, 3600))
 STALE_BUFFER_SECONDS = 120
 LATEST_MAX_AGE_SECONDS = 120
@@ -348,7 +349,7 @@ class Store:
     ) -> tuple[int, list[tuple[float, float]]]:
         span = end - start
         resolution = next(
-            (res for res in RESOLUTIONS[:2] if span <= KEEP[res]), RESOLUTIONS[2]
+            (res for res, longest in QUERY_MAX_SPAN.items() if span <= longest), RESOLUTIONS[2]
         )
         with self._lock:
             rows = self._db.execute(

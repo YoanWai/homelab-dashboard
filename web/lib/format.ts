@@ -1,3 +1,5 @@
+export const DAY_SECONDS = 86400;
+
 const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB"];
 
 export function formatBytes(bytes: number): string {
@@ -13,6 +15,14 @@ export function formatBytes(bytes: number): string {
 
 export function formatBytesPerSecond(bytesPerSecond: number): string {
   return `${formatBytes(bytesPerSecond)}/s`;
+}
+
+export function formatTimeTick(seconds: number, spanSeconds: number): string {
+  const date = new Date(seconds * 1000);
+  const isMidnight = date.getHours() === 0 && date.getMinutes() === 0;
+  return spanSeconds > DAY_SECONDS && isMidnight
+    ? date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+    : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
 export const formatPercent = (value: number) => `${Math.round(value)}%`;

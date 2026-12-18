@@ -31,6 +31,18 @@ def test_downsample_keeps_seven_day_range_without_gap(tmp_path):
     assert all(value == 1.0 for _, value in points)
 
 
+def test_month_range_uses_hourly_points(tmp_path):
+    store = Store(tmp_path / "d.db")
+    now = 40 * 86400.0
+    for minute in range(int((now - 30 * 86400) // 60), int(now // 60), 10):
+        store.add([Point("cpu", minute * 60.0, 1.0)])
+        store.flush()
+    store.downsample(now)
+    resolution, points = store.query("cpu", now - 30 * 86400, now)
+    assert resolution == 3600
+    assert len(points) == 720
+
+
 def test_downsample_drops_minute_rows_after_a_day(tmp_path):
     store = Store(tmp_path / "d.db")
     store.add([Point("cpu", 0.0, 1.0)])

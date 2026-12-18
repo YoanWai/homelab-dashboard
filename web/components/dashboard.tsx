@@ -27,7 +27,7 @@ import type { ActionsSnapshot } from "@/lib/actions";
 import type { AlertsSnapshot, ChecksSnapshot, Heartbeat } from "@/lib/alerts";
 import type { CiSnapshot } from "@/lib/ci";
 import type { CustomCardsSnapshot } from "@/lib/custom-cards";
-import { formatBytes, formatBytesPerSecond, formatLoad, formatPercent, formatPlain } from "@/lib/format";
+import { DAY_SECONDS, formatBytes, formatBytesPerSecond, formatCelsius, formatLoad, formatPercent, formatPlain } from "@/lib/format";
 import { useTweened } from "@/lib/motion";
 import { PALETTE } from "@/lib/palette";
 import { latestValue, SERIES, type CardSpec, type SeriesData } from "@/lib/series";
@@ -38,7 +38,9 @@ import { viewFromPath, type ViewId } from "@/lib/views";
 const WINDOWS = [
   { seconds: 15 * 60, label: "15 min" },
   { seconds: 60 * 60, label: "1 hour" },
-  { seconds: 24 * 60 * 60, label: "24 hours" },
+  { seconds: DAY_SECONDS, label: "24 hours" },
+  { seconds: 7 * DAY_SECONDS, label: "Week" },
+  { seconds: 30 * DAY_SECONDS, label: "Month" },
 ];
 
 const CPU_LINES: StripLine[] = [{ name: SERIES.cpu, color: PALETTE.aurora }];
@@ -47,6 +49,7 @@ const NETWORK_LINES: StripLine[] = [
   { name: SERIES.receive, color: PALETTE.signal },
   { name: SERIES.transmit, color: PALETTE.signalSoft },
 ];
+const TEMPERATURE_LINES: StripLine[] = [{ name: SERIES.temperature, color: PALETTE.ember }];
 const LOAD_LINES: StripLine[] = [{ name: SERIES.load, color: PALETTE.aurora }];
 const DISK_LINES: StripLine[] = [
   { name: SERIES.diskRead, color: PALETTE.jade },
@@ -307,14 +310,14 @@ export function Dashboard({
           <h2 id="history-title" className="text-lg font-medium text-mist">
             History
           </h2>
-          <div role="group" aria-label="Time window" className="flex rounded-full border border-line bg-deep/60 p-1">
+          <div role="group" aria-label="Time window" className="flex max-w-full overflow-x-auto rounded-full border border-line bg-deep/60 p-1">
             {WINDOWS.map((option) => (
               <button
                 key={option.seconds}
                 type="button"
                 aria-pressed={windowSeconds === option.seconds}
                 onClick={() => changeWindow(option.seconds)}
-                className="rounded-full px-3.5 py-1.5 text-sm text-dim transition-colors hover:text-mist aria-pressed:bg-line aria-pressed:text-mist"
+                className="whitespace-nowrap rounded-full px-2 py-1.5 text-sm text-dim transition-colors hover:text-mist aria-pressed:bg-line sm:px-3.5 aria-pressed:text-mist"
               >
                 {option.label}
               </button>
@@ -370,6 +373,18 @@ export function Dashboard({
             height={HISTORY_CHART_HEIGHT}
             formatValue={formatLoad}
           />
+          {machine.temperature !== undefined && (
+            <StripChart
+              title="Temperature"
+              summary={<BigValue value={machine.temperature} format={formatCelsius} className="text-ember" />}
+              lines={TEMPERATURE_LINES}
+              data={data}
+              windowSeconds={windowSeconds}
+              height={HISTORY_CHART_HEIGHT}
+              formatValue={formatCelsius}
+              yMax={100}
+            />
+          )}
           {metricCharts.map(({ title, lines }) => (
             <StripChart
               key={lines[0].name}

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { alignSeries, groupRows, mergePoints, mergeSeries, newestTimestamp, type Point } from "./points";
+import { alignSeries, dropReplaced, groupRows, mergePoints, mergeSeries, newestTimestamp, type Point } from "./points";
 
 test("merges, dedupes and trims", () => {
   const out = mergePoints([[100, 1], [200, 2]], [[200, 9], [300, 3]], 150, 300);
@@ -43,4 +43,11 @@ test("trims each series by its own window", () => {
   const current = { host: [[100, 1], [900, 2]] as Point[], spark: [[100, 1], [900, 2]] as Point[] };
   const out = mergeSeries(current, { host: [[1000, 3]] }, 3600, (name) => (name === "spark" ? 300 : 3600));
   expect(out).toEqual({ host: [[100, 1], [900, 2], [1000, 3]], spark: [[900, 2]] });
+});
+
+test("averaged history replaces finer points but leaves the recent ones and other series", () => {
+  const current = { a: [[100, 1], [200, 2], [300, 3], [400, 4]] as Point[], b: [[100, 7]] as Point[] };
+  expect(dropReplaced(current, { a: [[200, 9]] }, 0)).toEqual({ a: [[300, 3], [400, 4]], b: [[100, 7]] });
+  expect(dropReplaced(current, { a: [[400, 9]] }, 150)).toEqual({ a: [[300, 3], [400, 4]], b: [[100, 7]] });
+  expect(dropReplaced(current, { a: [] }, 0)).toEqual(current);
 });

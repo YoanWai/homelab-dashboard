@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { groupRows, mergeSeries, newestTimestamp, type StreamRow } from "@/lib/points";
+import { DAY_SECONDS } from "@/lib/format";
+import { dropReplaced, groupRows, mergeSeries, newestTimestamp, type StreamRow } from "@/lib/points";
 import {
   pruneContainerSeries,
   seriesWindowSeconds,
@@ -12,6 +13,7 @@ import { fetchSeriesWindow, type SeriesData } from "@/lib/series";
 import { apiFetch } from "@/lib/session";
 
 const RETRY_MILLISECONDS = 5000;
+const AVERAGED_HISTORY_RELOAD_MILLISECONDS = 600_000;
 const CONTAINERS_POLL_MILLISECONDS = 10_000;
 
 export type ConnectionState = "connecting" | "live" | "reconnecting";
@@ -52,7 +54,9 @@ export function useLiveSeries(initial: SeriesData, initialWindowSeconds: number,
     if (names.length === 0) return;
     try {
       const history = await fetchSeriesWindow("", names, seconds, { cache: "no-store" }, newestTimestamp(dataRef.current));
-      setData((current) => merge(current, history));
+      const isAveraged = seconds > DAY_SECONDS;
+      if (isAveraged && windowRef.current !== seconds) return;
+      setData((current) => merge(isAveraged ? dropReplaced(current, history, SPARKLINE_SECONDS) : current, history));
       setHistoryError(null);
     } catch (error) {
       console.error("loading history failed", error);
@@ -68,6 +72,15 @@ export function useLiveSeries(initial: SeriesData, initialWindowSeconds: number,
     },
     [loadHistory],
   );
+
+  useEffect(() => {
+    if (windowSeconds <= DAY_SECONDS) return;
+    const timer = window.setInterval(
+      () => void loadHistory(windowSeconds, sourcesRef.current.historyNames),
+      AVERAGED_HISTORY_RELOAD_MILLISECONDS,
+    );
+    return () => window.clearInterval(timer);
+  }, [windowSeconds, loadHistory]);
 
   const loadSeries = useCallback((names: string[]) => void loadHistory(windowRef.current, names), [loadHistory]);
 

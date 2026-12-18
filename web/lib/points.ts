@@ -59,6 +59,20 @@ export function mergeSeries(
   );
 }
 
+export function dropReplaced(
+  current: Record<string, Point[]>,
+  history: Record<string, Point[]>,
+  keepRecentSeconds: number,
+): Record<string, Point[]> {
+  const recentStart = newestTimestamp(current) - keepRecentSeconds;
+  return Object.fromEntries(
+    Object.entries(current).map(([name, points]) => {
+      const replacedUntil = Math.min(history[name]?.at(-1)?.[0] ?? -Infinity, recentStart);
+      return [name, points.filter(([timestamp]) => timestamp > replacedUntil)];
+    }),
+  );
+}
+
 export function alignSeries(
   seriesPoints: Point[][],
 ): [number[], ...(number | null)[][]] {

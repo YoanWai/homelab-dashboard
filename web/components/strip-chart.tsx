@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
+import { formatTimeTick } from "@/lib/format";
 import { easeOutCubic, usePrefersReducedMotion } from "@/lib/motion";
 import { PALETTE, withAlpha } from "@/lib/palette";
 import { alignSeries } from "@/lib/points";
@@ -12,9 +13,13 @@ export type StripLine = { name: string; color: string };
 
 const CHART_HEIGHT = 116;
 const SCROLL_MILLISECONDS = 800;
+const CLIPPED_LABEL_SHARE = 0.05;
 
-const formatClock = (seconds: number) =>
-  new Date(seconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+function timeLabels(chart: uPlot, ticks: number[]): string[] {
+  const { min, max } = chart.scales.x;
+  const span = max! - min!;
+  return ticks.map((tick) => ((tick - min!) / span < CLIPPED_LABEL_SHARE ? "" : formatTimeTick(tick, span)));
+}
 
 function makeDot(color: string) {
   const dot = document.createElement("span");
@@ -80,7 +85,7 @@ export function StripChart({
           },
         },
         axes: [
-          { ...axis, size: 26, space: 80, values: (_plot, ticks) => ticks.map(formatClock) },
+          { ...axis, size: 26, space: 80, values: timeLabels },
           {
             ...axis,
             side: 1,
