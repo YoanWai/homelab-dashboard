@@ -288,6 +288,7 @@ def create_app(
                 {"name": name, "containers": containers}
                 for name, containers in (actions.environments.items() if allowed else ())
             ],
+            "jobs": [job.model_dump() for job in actions.jobs.values()] if allowed else [],
             "ci_owners": actions.ci_owners if allowed else [],
             "recent": store.actions_recent(RECENT_ACTIONS) if allowed else [],
         }
@@ -316,6 +317,12 @@ def create_app(
             return perform(lambda: actions.environment(viewer.name, name, verb))
         finally:
             refresh_containers()
+
+    @app.post("/api/jobs/{name}/run")
+    def job_action(name: str, viewer: Annotated[Viewer, Depends(signed_in)]) -> dict[str, bool]:
+        if actions is None or name not in actions.jobs:
+            raise HTTPException(status_code=404, detail="unknown job")
+        return perform(lambda: actions.job(viewer.name, name))
 
     def refresh_containers() -> None:
         for plugin in plugins:

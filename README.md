@@ -150,6 +150,19 @@ actions:
       containers: [my-db, my-app]
 ```
 
+**Host jobs.** A button on a custom card can start a job on the host. The dashboard only creates `<name>.request` in `jobs_dir`, and the host decides what to run, for example with a systemd path unit that watches the file (`PathExists=`) and a service that deletes it first. Let the job rewrite its card when it starts, with an item named `running now`, and again when it ends.
+
+```yaml
+actions:
+  jobs_dir: /jobs
+  jobs:
+    - {name: cleanup, label: Clean up now, card: cleanup.json}
+```
+
+```sh
+sudo install -d -o 10001 -g 10001 -m 0750 /var/lib/homelab-dashboard/jobs
+```
+
 **CI.** With `github_token_files`, failed and cancelled runs get a "Re-run" button and running jobs a "Cancel run" button. A fine-grained token belongs to one user or organization, so the setting maps each owner to its token file. Give each token only `Actions: read and write` on the repositories you want. Only runs that the dashboard has seen are accepted.
 
 ### Alerts

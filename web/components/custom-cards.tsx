@@ -1,5 +1,6 @@
 "use client";
 
+import { JobButton } from "@/components/actions";
 import { formatAge } from "@/lib/alerts";
 import {
   cardErrorText,
@@ -16,6 +17,7 @@ import { useNowSeconds } from "@/lib/use-live-series";
 const STATUS_TEXT: Record<CardStatus, string> = { ok: "text-jade", warning: "text-ember", critical: "text-rose", unknown: "text-dim", off: "text-dim" };
 const STATUS_DOT: Record<CardStatus, StateTone> = { ok: "running", warning: "warning", critical: "alarm", unknown: "stopped", off: "stopped" };
 const SHORT_CARD_ITEMS = 6;
+const RUNNING_ITEM = "running now";
 
 function CardPanel({ card, now, order }: { card: CustomCard; now: number | null; order: number }) {
   const worst = worstStatus(card.items);
@@ -73,6 +75,7 @@ function CardPanel({ card, now, order }: { card: CustomCard; now: number | null;
           ))}
         </ul>
       )}
+      <JobButton card={card.file} writtenAt={card.generated_at} running={card.items.some((item) => item.name === RUNNING_ITEM)} />
     </section>
   );
 }

@@ -6,7 +6,9 @@ export type ActionEntry = { id: number; ts: number; user: string; action: string
 
 export type Environment = { name: string; containers: string[] };
 
-export type ActionsSnapshot = { containers: string[]; environments: Environment[]; ci_owners: string[]; recent: ActionEntry[] };
+export type Job = { name: string; label: string; card: string };
+
+export type ActionsSnapshot = { containers: string[]; environments: Environment[]; jobs: Job[]; ci_owners: string[]; recent: ActionEntry[] };
 
 export type ActionRequest = { path: string; body?: Record<string, string>; label: string; question: string; warning: string; danger?: boolean };
 

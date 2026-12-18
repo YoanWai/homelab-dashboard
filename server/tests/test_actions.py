@@ -84,7 +84,7 @@ def client(tmp_path, docker, containers):
         host="h",
         db_path=tmp_path / "d.db",
         auth=AuthSettings(password_hash_file=tmp_path / "hash", guest_hosts=["localhost:1"]),
-        actions=ActionSettings(docker_socket=docker.path, containers=["web-1", "web-2"], environments=[{"name": "Web shop", "containers": ["web-2", "web-1"]}], github_token_files={"Acme": tmp_path / "token"}),
+        actions=ActionSettings(docker_socket=docker.path, containers=["web-1", "web-2"], environments=[{"name": "Web shop", "containers": ["web-2", "web-1"]}], jobs_dir=tmp_path, jobs=[{"name": "cleanup", "label": "Clean up", "card": "cleanup.json"}], github_token_files={"Acme": tmp_path / "token"}),
     )
     with TestClient(create_app(settings, [containers], store)) as client:
         token = client.post("/api/login", json={"password": "a long password"}, headers=SITE).cookies[SESSION_COOKIE]
@@ -126,7 +126,7 @@ def test_guests_and_other_sites_cannot_act(client, docker):
     assert client.post("/api/containers/web-1/stop", headers=SITE).status_code == 401
     assert client.post("/api/containers/web-1/stop", headers={**client.signed_in, "origin": "https://evil.example"}).status_code == 403
     assert docker.seen == []
-    assert client.get("/api/actions", headers=GUEST).json() == {"containers": [], "environments": [], "ci_owners": [], "recent": []}
+    assert client.get("/api/actions", headers=GUEST).json() == {"containers": [], "environments": [], "jobs": [], "ci_owners": [], "recent": []}
 
 
 def test_ci_rerun_calls_github_for_known_runs_only(client, monkeypatch):
@@ -197,3 +197,19 @@ def test_environments_need_a_login_and_a_known_name(client, docker):
 def test_environments_may_only_use_listed_containers():
     with pytest.raises(ValidationError, match="db-1"):
         ActionSettings(docker_socket="/s", containers=["a"], environments=[{"name": "x", "containers": ["a", "db-1"]}])
+
+
+def test_a_job_request_lands_in_the_folder_the_host_watches(client, tmp_path):
+    assert client.post("/api/jobs/cleanup/run", headers=GUEST).status_code == 403
+    assert client.post("/api/jobs/other/run", headers=client.signed_in).status_code == 404
+    assert not (tmp_path / "cleanup.request").exists()
+    assert client.post("/api/jobs/cleanup/run", headers=client.signed_in).json() == {"ok": True}
+    assert (tmp_path / "cleanup.request").exists()
+    status = client.get("/api/actions", headers=client.signed_in).json()
+    assert status["jobs"] == [{"name": "cleanup", "label": "Clean up", "card": "cleanup.json"}]
+    assert (status["recent"][0]["action"], status["recent"][0]["target"]) == ("run job", "cleanup")
+
+
+def test_jobs_need_a_folder():
+    with pytest.raises(ValidationError):
+        ActionSettings(jobs=[{"name": "cleanup", "label": "Clean up", "card": "cleanup.json"}])

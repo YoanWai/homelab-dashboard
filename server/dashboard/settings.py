@@ -97,18 +97,37 @@ class EnvironmentSettings(BaseModel):
     containers: list[str] = Field(min_length=1)
 
 
+class JobSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(pattern=EXEC_NAME)
+    label: str = Field(min_length=1, max_length=40)
+    card: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.json$")
+
+
 class ActionSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     docker_socket: Path | None = None
     containers: list[Annotated[str, Field(pattern=CONTAINER_NAME)]] = []
     environments: list[EnvironmentSettings] = []
+    jobs_dir: Path | None = None
+    jobs: list[JobSettings] = []
     github_token_files: dict[str, Path] = {}
 
     @model_validator(mode="after")
     def require_socket_for_containers(self) -> "ActionSettings":
         if self.containers and self.docker_socket is None:
             raise ValueError("actions.containers requires actions.docker_socket")
+        return self
+
+    @model_validator(mode="after")
+    def check_jobs(self) -> "ActionSettings":
+        if self.jobs and self.jobs_dir is None:
+            raise ValueError("actions.jobs requires actions.jobs_dir")
+        names = [job.name for job in self.jobs]
+        if len(names) != len(set(names)):
+            raise ValueError("actions.jobs names must be unique")
         return self
 
     @model_validator(mode="after")

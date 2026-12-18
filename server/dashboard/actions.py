@@ -38,6 +38,8 @@ class Actions:
     def __init__(self, settings: ActionSettings, store: Store):
         self.containers = settings.containers
         self.environments = {environment.name: environment.containers for environment in settings.environments}
+        self.jobs = {job.name: job for job in settings.jobs}
+        self._jobs_dir = settings.jobs_dir
         self._socket = settings.docker_socket
         self._token_files = {owner.lower(): path for owner, path in settings.github_token_files.items()}
         self._store = store
@@ -65,6 +67,16 @@ class Actions:
             problems = list(filter(None, pool.map(switch_one, containers)))
         if problems:
             raise ActionFailed("; ".join(problems))
+
+    def job(self, user: str, name: str) -> None:
+        self._audited(user, "run job", name, lambda: self._request_job(name))
+
+    def _request_job(self, name: str) -> None:
+        """The host watches this folder and runs the job itself, so the container needs no rights on the host."""
+        try:
+            (self._jobs_dir / f"{name}.request").touch()
+        except OSError as error:
+            raise ActionFailed(f"the job folder cannot be written ({type(error).__name__})") from error
 
     def ci_run(self, user: str, repo: str, run_id: int, verb: CiVerb) -> None:
         token_file = self._token_files[repo_owner(repo)]

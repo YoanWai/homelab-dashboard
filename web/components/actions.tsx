@@ -10,7 +10,7 @@ import { useNowSeconds } from "@/lib/use-live-series";
 
 type ActionsState = { snapshot: ActionsSnapshot; ask: (request: ActionRequest) => void; refresh: () => Promise<unknown> };
 
-const NO_ACTIONS: ActionsSnapshot = { containers: [], environments: [], ci_owners: [], recent: [] };
+const NO_ACTIONS: ActionsSnapshot = { containers: [], environments: [], jobs: [], ci_owners: [], recent: [] };
 const ActionsContext = createContext<ActionsState>({ snapshot: NO_ACTIONS, ask: () => {}, refresh: async () => {} });
 
 export const useActions = () => useContext(ActionsContext).snapshot;
@@ -101,6 +101,45 @@ export function ActionButton({ request }: { request: ActionRequest }) {
     <button type="button" className="action-button" data-danger={request.danger || undefined} onClick={() => ask(request)}>
       {request.label}
     </button>
+  );
+}
+
+const JOB_WAIT_SECONDS = 600;
+
+/** Starts a job on the host. The job rewrites its card when it begins and when it ends, so the card tells when it is done. */
+export function JobButton({ card, writtenAt, running }: { card: string; writtenAt: number; running: boolean }) {
+  const { refresh } = useContext(ActionsContext);
+  const job = useActions().jobs.find((item) => item.card === card);
+  const now = useNowSeconds();
+  const [requestedAt, setRequestedAt] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (!job) return null;
+  const isWaiting = requestedAt !== null && writtenAt < requestedAt && (now ?? requestedAt) - requestedAt < JOB_WAIT_SECONDS;
+  const busy = running || isWaiting;
+
+  const start = async () => {
+    setError(null);
+    try {
+      await post(`/api/jobs/${job.name}/run`);
+      setRequestedAt(Date.now() / 1000);
+    } catch (failure) {
+      console.error(`starting ${job.name} failed`, failure);
+      setError(failure instanceof Error ? failure.message : "The request failed");
+    }
+    void refresh();
+  };
+
+  return (
+    <span className="flex flex-wrap items-center gap-3 pt-4">
+      <button type="button" className="action-button" disabled={busy} onClick={start}>
+        {busy ? "Running" : job.label}
+      </button>
+      {error && (
+        <span role="alert" className="text-xs text-ember">
+          {error}
+        </span>
+      )}
+    </span>
   );
 }
 
