@@ -581,14 +581,15 @@ body {
 }
 
 .environments {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.625rem;
 }
 
 .environment {
   --tint: var(--dim);
   display: flex;
+  flex: 1 1 10.5rem;
   min-width: 0;
   align-items: center;
   gap: 0.75rem;
