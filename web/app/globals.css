@@ -754,8 +754,8 @@ body {
 }
 
 .card-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 1.5rem;
 }
 
@@ -1487,4 +1487,8 @@ section[data-stale] .ci-bays {
     animation: none !important;
     transition: none !important;
   }
+}
+
+.card-row > .custom-card {
+  flex: 1 1 min(100%, 22rem);
 }
