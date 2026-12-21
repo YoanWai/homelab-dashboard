@@ -247,6 +247,7 @@ export function Dashboard({
     transmit: latest(SERIES.transmit),
     temperature: latest(SERIES.temperature),
     battery: latest(SERIES.battery),
+    load: latest(SERIES.load),
   };
 
   const hidden = new Set<ViewId>();
@@ -269,7 +270,6 @@ export function Dashboard({
           <Readouts
             readings={{
               ...machine,
-              load: latest(SERIES.load),
               memoryPressure: latest(SERIES.memoryPressure),
               swap: latest(SERIES.swap),
             }}

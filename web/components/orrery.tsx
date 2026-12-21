@@ -3,13 +3,14 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { satelliteGlow, satelliteRadius } from "@/lib/containers";
 import { diskDashSpeed, particlesPerSecond, travelSeconds } from "@/lib/flow";
-import { formatBytes, formatBytesPerSecond, formatCelsius, formatCpuShare, formatPercent } from "@/lib/format";
+import { formatBytes, formatBytesPerSecond, formatCelsius, formatCpuShare, formatLoad, formatPercent } from "@/lib/format";
 import { easeOutCubic, usePrefersReducedMotion } from "@/lib/motion";
 import { PALETTE, withAlpha } from "@/lib/palette";
 import { batteryTone, temperatureTone, type Tone } from "@/lib/tones";
 
 export type MachineState = {
   cpu?: number;
+  load?: number;
   memoryUsed?: number;
   memoryTotal?: number;
   disk?: number;
@@ -62,6 +63,8 @@ function geometry(width: number, height: number) {
     internetRadius: coreRadius * 0.36,
     disk: { x: width * 0.83, y: height * 0.86 },
     diskRadius: coreRadius * 0.5,
+    memory: { x: width * 0.17, y: height * 0.86 },
+    memoryRadius: coreRadius * 0.5,
     orbitRadius: coreRadius * 1.9,
     satelliteOrbitRadius: coreRadius * 2.25,
   };
@@ -257,12 +260,14 @@ function drawScene(
 
   ctx.setLineDash([3 * scale, 7 * scale]);
   ctx.lineDashOffset = scene.dashOffset;
-  ctx.strokeStyle = withAlpha(PALETTE.jade, 0.45 * appear(0.45));
   ctx.lineWidth = 1.4 * scale;
-  ctx.beginPath();
-  ctx.moveTo(core.x, core.y);
-  ctx.lineTo(layout.disk.x, layout.disk.y);
-  ctx.stroke();
+  for (const [target, color] of [[layout.disk, PALETTE.jade], [layout.memory, PALETTE.ember]] as const) {
+    ctx.strokeStyle = withAlpha(color, 0.45 * appear(0.45));
+    ctx.beginPath();
+    ctx.moveTo(core.x, core.y);
+    ctx.lineTo(target.x, target.y);
+    ctx.stroke();
+  }
   ctx.setLineDash([4 * scale, 6 * scale]);
   ctx.lineDashOffset = 0;
   ctx.strokeStyle = withAlpha(PALETTE.line, appear(0.2));
@@ -297,36 +302,6 @@ function drawScene(
   ctx.arc(core.x, core.y, bodyRadius, 0, Math.PI * 2);
   ctx.fill();
 
-  if (machine.memoryUsed !== undefined && machine.memoryTotal) {
-    const liquidRadius = bodyRadius * 0.9;
-    const level = core.y + liquidRadius - 2 * liquidRadius * scene.shown.memory;
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(core.x, core.y, liquidRadius, 0, Math.PI * 2);
-    ctx.clip();
-    const amplitude = coreRadius * 0.045;
-    ctx.beginPath();
-    ctx.moveTo(core.x - liquidRadius, core.y + liquidRadius);
-    for (let x = -liquidRadius; x <= liquidRadius; x += 4) {
-      ctx.lineTo(core.x + x, level + Math.sin(x * 0.05 + scene.wavePhase) * amplitude);
-    }
-    ctx.lineTo(core.x + liquidRadius, core.y + liquidRadius);
-    ctx.closePath();
-    const liquid = ctx.createLinearGradient(0, level, 0, core.y + liquidRadius);
-    liquid.addColorStop(0, withAlpha(PALETTE.ember, 0.34));
-    liquid.addColorStop(1, withAlpha(PALETTE.ember, 0.03));
-    ctx.fillStyle = liquid;
-    ctx.fill();
-    ctx.strokeStyle = withAlpha(PALETTE.ember, 0.9);
-    ctx.lineWidth = 1.5 * scale;
-    ctx.beginPath();
-    for (let x = -liquidRadius; x <= liquidRadius; x += 4) {
-      ctx.lineTo(core.x + x, level + Math.sin(x * 0.05 + scene.wavePhase) * amplitude);
-    }
-    ctx.stroke();
-    ctx.restore();
-  }
-
   ctx.lineCap = "round";
   ctx.lineWidth = 3 * scale;
   ctx.strokeStyle = withAlpha(PALETTE.line, coreAlpha);
@@ -343,8 +318,8 @@ function drawScene(
 
   drawText(ctx, machine.cpu === undefined ? "..." : formatPercent(scene.shown.cpu), { x: core.x, y: core.y - coreRadius * 0.12 }, 34 * scale, 300, withAlpha(PALETTE.mist, coreAlpha), fontFamily);
   drawText(ctx, "CPU", { x: core.x, y: core.y + coreRadius * 0.25 }, 12 * scale, 500, withAlpha(PALETTE.aurora, coreAlpha), fontFamily);
-  if (machine.memoryUsed !== undefined && machine.memoryTotal) {
-    drawText(ctx, `Memory ${formatBytes(machine.memoryUsed)} of ${formatBytes(machine.memoryTotal)}`, { x: core.x, y: core.y + coreRadius + 22 * scale }, 12 * scale, 500, withAlpha(PALETTE.ember, coreAlpha), fontFamily);
+  if (machine.load !== undefined) {
+    drawText(ctx, `Load ${formatLoad(machine.load)}`, { x: core.x, y: core.y + coreRadius + 22 * scale }, 12 * scale, 500, withAlpha(PALETTE.dim, coreAlpha), fontFamily);
   }
 
   const internetAlpha = appear(0.25);
@@ -393,6 +368,54 @@ function drawScene(
     ctx.textAlign = "center";
   }
 
+  const memoryAlpha = appear(0.4);
+  const { memory, memoryRadius } = layout;
+  const memoryRadiusNow = memoryRadius * memoryAlpha;
+  ctx.fillStyle = withAlpha(PALETTE.deep, memoryAlpha);
+  ctx.beginPath();
+  ctx.arc(memory.x, memory.y, memoryRadiusNow, 0, Math.PI * 2);
+  ctx.fill();
+  if (hasMemoryData(machine) && memoryRadiusNow > 0) {
+    const liquidRadius = memoryRadiusNow * 0.9;
+    const level = memory.y + liquidRadius - 2 * liquidRadius * scene.shown.memory;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(memory.x, memory.y, liquidRadius, 0, Math.PI * 2);
+    ctx.clip();
+    const amplitude = memoryRadius * 0.07;
+    const wave = () => {
+      ctx.beginPath();
+      for (let x = -liquidRadius; x <= liquidRadius; x += 3) {
+        ctx.lineTo(memory.x + x, level + Math.sin(x * 0.08 + scene.wavePhase) * amplitude);
+      }
+    };
+    wave();
+    ctx.lineTo(memory.x + liquidRadius, memory.y + liquidRadius);
+    ctx.lineTo(memory.x - liquidRadius, memory.y + liquidRadius);
+    ctx.closePath();
+    const liquid = ctx.createLinearGradient(0, level, 0, memory.y + liquidRadius);
+    liquid.addColorStop(0, withAlpha(PALETTE.ember, 0.38));
+    liquid.addColorStop(1, withAlpha(PALETTE.ember, 0.04));
+    ctx.fillStyle = liquid;
+    ctx.fill();
+    wave();
+    ctx.strokeStyle = withAlpha(PALETTE.ember, 0.9 * memoryAlpha);
+    ctx.lineWidth = 1.5 * scale;
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.lineWidth = 3 * scale;
+  ctx.strokeStyle = withAlpha(PALETTE.line, memoryAlpha);
+  ctx.beginPath();
+  ctx.arc(memory.x, memory.y, memoryRadiusNow, 0, Math.PI * 2);
+  ctx.stroke();
+  const hasMemory = hasMemoryData(machine);
+  drawText(ctx, hasMemory ? formatPercent(scene.shown.memory * 100) : "...", memory, 15 * scale, 400, withAlpha(PALETTE.mist, memoryAlpha), fontFamily);
+  drawText(ctx, "Memory", { x: memory.x, y: memory.y - memoryRadius - 14 * scale }, 12 * scale, 600, withAlpha(PALETTE.ember, memoryAlpha), fontFamily);
+  if (hasMemory) {
+    drawText(ctx, `${formatBytes(machine.memoryUsed ?? 0)} of ${formatBytes(machine.memoryTotal ?? 0)}`, { x: memory.x, y: memory.y + memoryRadius + 16 * scale }, 11 * scale, 500, withAlpha(PALETTE.ember, memoryAlpha), fontFamily);
+  }
+
   const satellitePositions = drawSatellites(ctx, scene, satellites, highlighted, layout, appear(0.6));
 
   const chipsAlpha = appear(0.55);
@@ -430,6 +453,10 @@ function drawScene(
   return satellitePositions;
 }
 
+function hasMemoryData(machine: MachineState): boolean {
+  return machine.memoryUsed !== undefined && Boolean(machine.memoryTotal);
+}
+
 function targets(machine: MachineState) {
   return {
     cpu: machine.cpu ?? 0,
@@ -443,6 +470,7 @@ function targets(machine: MachineState) {
 function describe(machine: MachineState): string {
   const parts = [
     machine.cpu !== undefined && `CPU ${formatPercent(machine.cpu)}`,
+    machine.load !== undefined && `load ${formatLoad(machine.load)}`,
     machine.memoryUsed !== undefined && machine.memoryTotal && `memory ${formatBytes(machine.memoryUsed)} of ${formatBytes(machine.memoryTotal)}`,
     machine.disk !== undefined && `disk ${formatPercent(machine.disk)} used`,
     machine.receive !== undefined && `receiving ${formatBytesPerSecond(machine.receive)}`,
