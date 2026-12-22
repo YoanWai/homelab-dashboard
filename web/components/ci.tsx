@@ -1,7 +1,8 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { ActionButton, useActions } from "@/components/actions";
+import { RunnerLogDrawer } from "@/components/runner-log-drawer";
 import { ViewLink } from "@/components/view-nav";
 import { canRunCi, cancelAction, rerunAction, type ActionRequest } from "@/lib/actions";
 import { formatAge } from "@/lib/alerts";
@@ -28,6 +29,7 @@ import {
   type CiRunnerStatus,
   type CiSnapshot,
 } from "@/lib/ci";
+import { runnerSlot } from "@/lib/runner-logs";
 import { useNowSeconds, usePolled } from "@/lib/use-live-series";
 
 const INSIGHTS_POLL_MILLISECONDS = 60_000;
@@ -152,11 +154,35 @@ function LastResult({ result, now }: { result: CiResult; now: number | null }) {
   );
 }
 
-function Bay({ runner, snapshot, now, order }: { runner: CiRunner; snapshot: CiSnapshot; now: number | null; order: number }) {
+function Bay({
+  runner,
+  snapshot,
+  now,
+  order,
+  onOpenLogs,
+}: {
+  runner: CiRunner;
+  snapshot: CiSnapshot;
+  now: number | null;
+  order: number;
+  onOpenLogs?: () => void;
+}) {
   const job = runner.status === "busy" ? runner.job : null;
   const results = runnerResults(runner, snapshot.recent, BAY_RESULTS);
+  // A click anywhere on the card opens its live log, except on its own links and buttons.
+  const openFromCard = (event: MouseEvent<HTMLLIElement>) => {
+    if (!onOpenLogs || (event.target as Element).closest("a, button, input, label, dialog")) return;
+    onOpenLogs();
+  };
   return (
-    <li className="ci-bay" data-status={runner.status} data-running={job ? true : undefined} style={{ animationDelay: `${order * 80}ms` }}>
+    <li
+      className="ci-bay"
+      data-status={runner.status}
+      data-running={job ? true : undefined}
+      data-logs={onOpenLogs ? true : undefined}
+      style={{ animationDelay: `${order * 80}ms` }}
+      onClick={openFromCard}
+    >
       <div className="ci-lights" aria-hidden>
         {Array.from({ length: PIT_LIGHTS }, (_, index) => (
           <span key={index} style={{ "--light": index } as CSSProperties} />
@@ -166,7 +192,22 @@ function Bay({ runner, snapshot, now, order }: { runner: CiRunner; snapshot: CiS
         <h4 className="min-w-0 truncate text-xs text-dim" title={runner.name}>
           {runner.name || runner.id}
         </h4>
-        <span className="ci-status shrink-0">{STATUS_LABEL[runner.status]}</span>
+        <span className="flex shrink-0 items-center gap-1.5">
+          {onOpenLogs && (
+            <button
+              type="button"
+              className="ci-logs-pill"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenLogs();
+              }}
+              aria-label={`Live log of ${runner.name || runner.id}`}
+            >
+              Logs
+            </button>
+          )}
+          <span className="ci-status">{STATUS_LABEL[runner.status]}</span>
+        </span>
       </div>
       {job ? (
         <div className="flex flex-col gap-3">
@@ -422,8 +463,10 @@ export function CiBadge({ snapshot }: { snapshot: CiSnapshot }) {
   );
 }
 
-export function CiSection({ snapshot, error }: { snapshot: CiSnapshot; error: string | null }) {
+export function CiSection({ snapshot, error, signedIn = false }: { snapshot: CiSnapshot; error: string | null; signedIn?: boolean }) {
   const now = useNowSeconds();
+  const [logSlot, setLogSlot] = useState<string | null>(null);
+  const logRunner = logSlot === null ? null : (snapshot.runners.find((runner) => runnerSlot(runner) === logSlot) ?? null);
   const insights = usePolled<CiInsights>("/api/ci/insights", INSIGHTS_POLL_MILLISECONDS, "Could not refresh CI insights. Showing the last ones.");
   const line = snapshotLine(snapshot, now);
   const groups = runnerGroups(snapshot.runners);
@@ -455,9 +498,19 @@ export function CiSection({ snapshot, error }: { snapshot: CiSnapshot; error: st
                 <span className="text-xs text-dim tabular-nums">{busyHeadline(group.runners)}</span>
               </h3>
               <ul className="ci-bays">
-                {group.runners.map((runner) => (
-                  <Bay key={runner.id} runner={runner} snapshot={snapshot} now={now} order={order++} />
-                ))}
+                {group.runners.map((runner) => {
+                  const slot = runnerSlot(runner);
+                  return (
+                    <Bay
+                      key={runner.id}
+                      runner={runner}
+                      snapshot={snapshot}
+                      now={now}
+                      order={order++}
+                      onOpenLogs={slot === null ? undefined : () => setLogSlot(slot)}
+                    />
+                  );
+                })}
               </ul>
             </div>
           ))}
@@ -488,6 +541,7 @@ export function CiSection({ snapshot, error }: { snapshot: CiSnapshot; error: st
           {insights.data && <FlakyJobs insights={insights.data} now={now} />}
         </div>
       </div>
+      {logSlot !== null && <RunnerLogDrawer key={logSlot} runner={logRunner} slot={logSlot} signedIn={signedIn} onClose={() => setLogSlot(null)} />}
     </section>
   );
 }

@@ -22,7 +22,7 @@ PASSWORD = "correct horse battery"
 PRIVATE_PATHS = [
     "/api/cards", "/api/series?name=a&start=0&end=1", "/api/series/batch?names=a&start=0&end=1", "/api/containers",
     "/api/containers/events", "/api/alerts", "/api/checks", "/api/custom-cards", "/api/ci", "/api/ci/insights",
-    "/api/heartbeats", "/api/heartbeats/backup/url", "/api/stream", "/api/unknown", "/docs", "/openapi.json",
+    "/api/heartbeats", "/api/heartbeats/backup/url", "/api/stream", "/api/ci/runners/wainmann-1/logs", "/api/unknown", "/docs", "/openapi.json",
 ]
 
 

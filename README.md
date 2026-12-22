@@ -73,6 +73,7 @@ The disk probe directory must live on the filesystem you want to measure (usuall
 | `checks_max_age_seconds` | `600` | Age after which the checks file counts as stale |
 | `cards_dir` | unset | Folder of card JSON files, turns on custom cards (see Custom cards) |
 | `ci_snapshot_file` | unset | Runrack snapshot JSON (`runrack.snapshot/v1`), turns on the CI view (see CI view) |
+| `runner_logs_socket` | `/logs-socket/logs.sock` | Unix socket of a host helper that streams a runner's live job log (see Live runner logs). Without it the drawer says logs are not available |
 | `ci_history_days` | `90` | How long finished CI results are kept (at most 20,000 rows) |
 | `containers_port_label` | unset | Container label whose comma-separated integers are shown as extra ports (invalid parts skipped with one warning per container) |
 | `container_descriptions_file` | unset | Text file with lines `<container-or-project> <description>`, `#` comments allowed, re-read every 60 s. A container name match wins over its project |
@@ -231,6 +232,12 @@ Run runrack as a long-running service so it also keeps its job history: `runrack
 `GET /api/ci` returns the runners from the latest good snapshot (job, steps, `steps_done` of `steps_total`, `elapsed_seconds` measured at `takenAt`, `expected_seconds`) and the last 50 finished results from history. Every finished result seen in `recent` or `runners[].last` is stored once, keyed by runner id, job id, run id, attempt, job name and finish time, so repeated snapshots and restarts add no duplicates. Rows older than `ci_history_days` are dropped, the table is capped at 20,000 rows and pruned at most hourly.
 
 `GET /api/ci/insights?days=14` (1 to 90) returns per day job, pass and fail counts, median and p90 duration (nearest rank, success and failure runs only, at least 3 runs per repo, workflow and job name), the 10 failures that cost the most runner time, and flaky jobs (the same repo, sha and job name with a failure followed by a later success). Days are the server's local dates of the finish time. Set `TZ` in `.env` (for example `TZ=Europe/Berlin`) so days follow your local time. The default is UTC.
+
+### Live runner logs
+
+Clicking a runner card (or its Logs button) on the CI page opens a drawer with that runner's live job log. The browser opens `GET /api/ci/runners/<slot>/logs` (Server-Sent Events) only while the drawer is open and closes it with the drawer, so nothing streams in the background. The slot is the runner's GitHub name without the `zenbook-` prefix (`zenbook-hamitaperim-1` is `hamitaperim-1`), or the `runner-<slot>` part of its Incus id. Only signed-in viewers get logs: guests, including guest hosts, get 401, because a job log can hold anything a build prints. Like `/api/stream`, the stream ends hourly so the login is checked again. The drawer keeps the newest 2,000 lines (at most 512 KB), drops timestamps and colour codes, and follows the bottom until you scroll up.
+
+The dashboard reads nothing from runners itself. It relays the stream of a host helper on `runner_logs_socket`, which answers `GET /logs/<slot>` with `event: status` (`{"state": "waiting" | "streaming" | "ended", ...}`) and `event: log` (`{"text": "..."}`) events. The homelab repo's `homelab-dashboard-logs` is one: it tails the runner's `_diag/pages` job log, keeps a fixed slot list, and listens on `/var/lib/homelab-dashboard/logs-socket/logs.sock` (folder root:10001 0750, socket 0660), which compose mounts read-only at `/logs-socket` (`DASHBOARD_LOGS_SOCKET_DIR` in `.env` changes the host folder). Unknown slots give 404, a missing or failing helper 503.
 
 ## Development
 

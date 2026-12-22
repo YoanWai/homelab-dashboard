@@ -22,6 +22,7 @@ services:
       - ${DASHBOARD_PLUGINS_DIR:-/var/lib/homelab-dashboard/plugins}:/plugins:ro
       - ${DASHBOARD_PRIVATE_DIR:-/etc/homelab-dashboard/private}:/private:ro
       - /var/lib/homelab-dashboard/actions-socket:/actions-proxy:ro
+      - ${DASHBOARD_LOGS_SOCKET_DIR:-/var/lib/homelab-dashboard/logs-socket}:/logs-socket:ro
       - ${DASHBOARD_JOBS_DIR:-/var/lib/homelab-dashboard/jobs}:/jobs
     environment:
       TZ: ${TZ:-UTC}

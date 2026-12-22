@@ -303,7 +303,7 @@ export function Dashboard({
           onToggle={toggleContainer}
         />
       ),
-    ci: () => ci.data && <CiSection snapshot={ci.data} error={ci.error} />,
+    ci: () => ci.data && <CiSection snapshot={ci.data} error={ci.error} signedIn={viewer.method !== "guest"} />,
     history: () => (
       <section aria-labelledby="history-title">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4">

@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import PlainTextResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 
 from dashboard.actions import ActionFailed, Actions, CiVerb, ContainerVerb, EnvironmentVerb, repo_owner
 from dashboard.alerts.engine import AlertEngine, build_engine
@@ -32,6 +32,7 @@ from dashboard.plugins.ci_insights import compute_insights, window_start
 from dashboard.plugins.ci_snapshot import CiSnapshotPlugin
 from dashboard.plugins.custom_cards import CustomCardsPlugin
 from dashboard.plugins.exec_plugin import ExecPlugin
+from dashboard.runner_logs import SLOT_PATTERN, RunnerLogsError, open_runner_log, relay
 from dashboard.scheduler import run_scheduler
 from dashboard.watch_ping import WatchPinger
 from dashboard.settings import Settings
@@ -278,6 +279,27 @@ def create_app(
         now = time.time()
         results = [] if ci is None else store.ci_results_since(window_start(now, days))
         return compute_insights(results, now, days)
+
+    @app.get("/api/ci/runners/{slot}/logs")
+    async def runner_logs(slot: str, request: Request) -> Response:
+        # Job logs can hold anything a build prints, so guests never get them, not even on a guest host.
+        viewer = request.state.viewer
+        if viewer is None or not viewer.signed_in:
+            return JSONResponse({"detail": "sign in to view live runner logs"}, status_code=401)
+        if not SLOT_PATTERN.fullmatch(slot):
+            return JSONResponse({"detail": "not a runner slot"}, status_code=400)
+        if settings.runner_logs_socket is None:
+            return JSONResponse({"detail": "live runner logs are not set up on this server"}, status_code=503)
+        try:
+            reader, writer = await open_runner_log(settings.runner_logs_socket, slot)
+        except RunnerLogsError as error:
+            return JSONResponse({"detail": error.detail}, status_code=error.status)
+        # Like /api/stream, the stream ends hourly so the browser reconnects and the login is checked again.
+        return StreamingResponse(
+            relay(reader, writer, STREAM_MAX_SECONDS),
+            media_type="text/event-stream",
+            headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache, no-transform"},
+        )
 
     @app.get("/api/actions")
     def action_status(request: Request) -> dict:
